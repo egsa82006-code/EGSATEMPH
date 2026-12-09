@@ -1,0 +1,772 @@
+import React, { useRef, useState } from 'react';
+import {
+  Camera,
+  Upload,
+  CheckCircle2,
+  Thermometer,
+  Droplets,
+  Clock,
+  Ship,
+  RefreshCw,
+  ImageIcon,
+  AlertCircle,
+} from 'lucide-react';
+import {
+  ImageAnalysisResult,
+  InspectionRecord,
+  LOCATION_POINTS,
+  LocationPoint,
+  TempUnit,
+  computeRecordStatus,
+  getLocalDateString,
+  getLocalTimeString,
+} from '../types/inventory';
+import { StatusLabel } from './StatusIndicator';
+import type { CreateRecordInput } from '../services/firestoreRecords';
+import { apiFetch } from '../lib/appSession';
+
+interface OperatorCaptureViewProps {
+  onRecordSaved: (record: InspectionRecord) => void;
+  onCreateRecord?: (input: CreateRecordInput) => Promise<InspectionRecord>;
+  knownVessels: string[];
+  roleLabel: string;
+  allowAssignment?: boolean;
+}
+
+const SAMPLE_INSTRUMENT_PATH = '/src/assets/images/sample_thermohygrometer_1796663372242.jpg';
+
+const DEFAULT_VESSELS = [
+  'MV Orion Leader',
+  'MV Nordic Star',
+  'MV Southern Cross',
+  'MV Pacific Grain',
+];
+
+export const OperatorCaptureView: React.FC<OperatorCaptureViewProps> = ({
+  onRecordSaved,
+  onCreateRecord,
+  knownVessels,
+  roleLabel,
+  allowAssignment = false,
+}) => {
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const cameraInputRef = useRef<HTMLInputElement | null>(null);
+
+  const [previewUrl, setPreviewUrl] = useState<string>('');
+  const [analyzing, setAnalyzing] = useState(false);
+  const [analysisInfo, setAnalysisInfo] = useState<ImageAnalysisResult | null>(null);
+  const [analysisError, setAnalysisError] = useState<string>('');
+
+  const [temperatura, setTemperatura] = useState<string>('');
+  const [unidadTemp, setUnidadTemp] = useState<TempUnit>('°C');
+  const [humedad, setHumedad] = useState<string>('');
+  const [fecha, setFecha] = useState<string>(() => getLocalDateString());
+  const [hora, setHora] = useState<string>(() => getLocalTimeString());
+
+  const [barco, setBarco] = useState<string>('');
+  const [ubicacion, setUbicacion] = useState<LocationPoint | ''>('');
+  const [observaciones, setObservaciones] = useState<string>('');
+
+  const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState<string>('');
+  const [lastSaved, setLastSaved] = useState<InspectionRecord | null>(null);
+
+  const vesselSuggestions = Array.from(
+    new Set([...knownVessels.filter((v) => v !== 'Sin asignar'), ...DEFAULT_VESSELS])
+  ).slice(0, 6);
+
+  const compressImageBlob = (blob: Blob): Promise<{ dataUrl: string; base64: string; mimeType: string }> => {
+    return new Promise((resolve, reject) => {
+      const img = new Image();
+      const objectUrl = URL.createObjectURL(blob);
+      img.onload = () => {
+        try {
+          const maxDim = 1280;
+          let { width, height } = img;
+          if (width > maxDim || height > maxDim) {
+            if (width >= height) {
+              height = Math.round((height * maxDim) / width);
+              width = maxDim;
+            } else {
+              width = Math.round((width * maxDim) / height);
+              height = maxDim;
+            }
+          }
+
+          const canvas = document.createElement('canvas');
+          canvas.width = width;
+          canvas.height = height;
+          const ctx = canvas.getContext('2d');
+          if (!ctx) {
+            throw new Error('No se pudo inicializar el procesador de imagen.');
+          }
+          ctx.drawImage(img, 0, 0, width, height);
+
+          const compressedDataUrl = canvas.toDataURL('image/jpeg', 0.84);
+          const base64Part = compressedDataUrl.split(',')[1] || '';
+          URL.revokeObjectURL(objectUrl);
+          resolve({
+            dataUrl: compressedDataUrl,
+            base64: base64Part,
+            mimeType: 'image/jpeg',
+          });
+        } catch (err) {
+          URL.revokeObjectURL(objectUrl);
+          reject(err);
+        }
+      };
+      img.onerror = () => {
+        URL.revokeObjectURL(objectUrl);
+        reject(new Error('No se pudo leer el archivo de imagen seleccionado.'));
+      };
+      img.src = objectUrl;
+    });
+  };
+
+  const analyzeBase64Image = async (base64Data: string, mimeType: string) => {
+    setAnalyzing(true);
+    setAnalysisError('');
+    try {
+      const res = await apiFetch('/api/analyze-image', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          imageBase64: base64Data,
+          mimeType,
+        }),
+      });
+      const rawText = await res.text();
+      let data: { error?: string; analysis?: ImageAnalysisResult } | null = null;
+      try {
+        data = JSON.parse(rawText);
+      } catch {
+        throw new Error(
+          res.status === 413
+            ? 'La imagen supera el límite permitido por la red. Intente con una foto más liviana.'
+            : `El servidor devolvió una respuesta no válida (HTTP ${res.status}).`
+        );
+      }
+      if (!res.ok || !data?.analysis) {
+        throw new Error(data?.error || 'Error al analizar la imagen.');
+      }
+
+      const result = data.analysis;
+      setAnalysisInfo(result);
+
+      if (result.temperatura !== null && !Number.isNaN(result.temperatura)) {
+        setTemperatura(String(result.temperatura));
+      }
+      if (result.unidadTemp === '°C' || result.unidadTemp === '°F') {
+        setUnidadTemp(result.unidadTemp);
+      }
+      if (result.humedad !== null && !Number.isNaN(result.humedad)) {
+        setHumedad(String(result.humedad));
+      }
+      setFecha(
+        result.fechaDetectada && /^\d{4}-\d{2}-\d{2}$/.test(result.fechaDetectada)
+          ? result.fechaDetectada
+          : getLocalDateString()
+      );
+      setHora(
+        result.horaDetectada && /^\d{2}:\d{2}$/.test(result.horaDetectada)
+          ? result.horaDetectada
+          : getLocalTimeString()
+      );
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : 'No se pudo extraer la lectura automáticamente.';
+      setAnalysisError(msg);
+    } finally {
+      setAnalyzing(false);
+    }
+  };
+
+  const handleFileSelected = async (file: File) => {
+    setSaveError('');
+    setLastSaved(null);
+    setAnalysisError('');
+    try {
+      const compressed = await compressImageBlob(file);
+      setPreviewUrl(compressed.dataUrl);
+      await analyzeBase64Image(compressed.base64, compressed.mimeType);
+    } catch (err: unknown) {
+      setAnalysisError(err instanceof Error ? err.message : 'Error al procesar la fotografía.');
+    }
+  };
+
+  const handleUseSamplePhoto = async () => {
+    setSaveError('');
+    setLastSaved(null);
+    setAnalyzing(true);
+    setAnalysisError('');
+    try {
+      const res = await fetch(SAMPLE_INSTRUMENT_PATH);
+      const blob = await res.blob();
+      const compressed = await compressImageBlob(blob);
+      setPreviewUrl(compressed.dataUrl);
+      await analyzeBase64Image(compressed.base64, compressed.mimeType);
+    } catch {
+      setAnalyzing(false);
+      setAnalysisError('No se pudo cargar la imagen de muestra.');
+    }
+  };
+
+  const handleSyncSystemClock = () => {
+    const now = new Date();
+    setFecha(getLocalDateString(now));
+    setHora(getLocalTimeString(now));
+  };
+
+  const handleResetForm = () => {
+    setPreviewUrl('');
+    setAnalysisInfo(null);
+    setAnalysisError('');
+    setTemperatura('');
+    setUnidadTemp('°C');
+    setHumedad('');
+    setFecha(getLocalDateString());
+    setHora(getLocalTimeString());
+    setBarco('');
+    setUbicacion('');
+    setObservaciones('');
+    setSaveError('');
+  };
+
+  const parsedTemp = Number(temperatura);
+  const parsedHum = Number(humedad);
+  const hasValidReadings =
+    temperatura.trim() !== '' &&
+    humedad.trim() !== '' &&
+    !Number.isNaN(parsedTemp) &&
+    !Number.isNaN(parsedHum) &&
+    parsedHum >= 0 &&
+    parsedHum <= 100;
+
+  const isFormComplete = hasValidReadings;
+
+  const previewStatus = hasValidReadings
+    ? computeRecordStatus(parsedTemp, unidadTemp, parsedHum)
+    : null;
+
+  const handleSaveRecord = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!isFormComplete) {
+      setSaveError('Complete los valores de temperatura y humedad relativa (0% a 100%).');
+      return;
+    }
+
+    setSaving(true);
+    setSaveError('');
+    try {
+      const payload: CreateRecordInput = {
+        fecha,
+        hora,
+        barco: allowAssignment && barco.trim() ? barco.trim() : 'Sin asignar',
+        ubicacion: allowAssignment && ubicacion ? ubicacion : 'Sin asignar',
+        temperatura: parsedTemp,
+        unidadTemp,
+        humedad: parsedHum,
+        observaciones: allowAssignment ? observaciones.trim() : '',
+        capturadoPor: roleLabel,
+        tipoInstrumento: analysisInfo?.tipoInstrumento,
+      };
+
+      let saved: InspectionRecord;
+      if (onCreateRecord) {
+        saved = await onCreateRecord(payload);
+      } else {
+        const res = await apiFetch('/api/records', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload),
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          throw new Error(data?.error || 'Error al guardar el registro.');
+        }
+        saved = data.record as InspectionRecord;
+      }
+
+      setLastSaved(saved);
+      onRecordSaved(saved);
+      handleResetForm();
+    } catch (err: unknown) {
+      setSaveError(err instanceof Error ? err.message : 'No se pudo guardar el registro.');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <div className="mx-auto max-w-5xl space-y-6">
+      {/* Header Intro */}
+      <div className="flex flex-wrap items-end justify-between gap-4 border-b border-[#E5E2DC] pb-5 dark:border-[#32322E]">
+        <div>
+          <h1 className="font-display text-2xl font-semibold tracking-tight text-[#1C1B18] dark:text-[#F4F4F0]">
+            Captura de Medición en Campo
+          </h1>
+          <p className="mt-1 text-sm text-[#64615A] dark:text-[#A3A199]">
+            {allowAssignment
+              ? 'Fotografíe el instrumento para extraer temperatura y humedad automáticamente y asigne opcionalmente el barco y ubicación.'
+              : 'Fotografíe el instrumento para extraer temperatura y humedad automáticamente. El administrador asignará la embarcación y ubicación.'}
+          </p>
+        </div>
+        <div className="font-mono text-xs text-[#64615A] dark:text-[#A3A199]">
+          {fecha} · {hora}
+        </div>
+      </div>
+
+      {/* Confirmation Banner after save */}
+      {lastSaved && (
+        <div
+          className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-[#9CB380]/50 bg-[#9CB380]/15 px-5 py-4 text-sm dark:border-[#9CB380]/30 dark:bg-[#9CB380]/10"
+          role="status"
+        >
+          <div className="flex items-start gap-3">
+            <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0 text-[#2E4618] dark:text-[#B8CE9C]" />
+            <div>
+              <p className="font-semibold text-[#1C1B18] dark:text-[#F4F4F0]">
+                Medición guardada correctamente · <span className="font-mono">{lastSaved.id}</span>
+              </p>
+              <p className="mt-0.5 text-xs text-[#43403A] dark:text-[#D5D2CA]">
+                {lastSaved.temperatura}
+                {lastSaved.unidadTemp} · {lastSaved.humedad}% HR · {lastSaved.fecha} {lastSaved.hora} ·{' '}
+                {lastSaved.barco === 'Sin asignar'
+                  ? 'Pendiente de asignación por Administrador'
+                  : `${lastSaved.barco} (${lastSaved.ubicacion})`}
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => setLastSaved(null)}
+            className="text-xs font-medium text-[#2E4618] underline-offset-2 hover:underline dark:text-[#B8CE9C]"
+          >
+            Ocultar aviso
+          </button>
+        </div>
+      )}
+
+      <form onSubmit={handleSaveRecord} className="grid gap-6 lg:grid-cols-12">
+        {/* Left Column: Step 1 & Step 2 */}
+        <div className="space-y-6 lg:col-span-7">
+          {/* Paso 1: Evidencia Fotográfica */}
+          <section className="rounded-xl border border-[#E5E2DC] bg-white p-6 dark:border-[#32322E] dark:bg-[#20201E]">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h2 className="font-display text-base font-semibold text-[#1C1B18] dark:text-[#F4F4F0]">
+                  01. Evidencia Fotográfica del Instrumento
+                </h2>
+                <p className="mt-0.5 text-xs text-[#64615A] dark:text-[#A3A199]">
+                  Pantalla LCD, dial analógico o bitácora manuscrita
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={handleUseSamplePhoto}
+                disabled={analyzing}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-[#E5E2DC] bg-[#F6F5F2] px-3 py-1.5 text-xs font-medium text-[#1C1B18] transition-colors hover:bg-[#EAE7DF] disabled:opacity-50 dark:border-[#32322E] dark:bg-[#141413] dark:text-[#F4F4F0] dark:hover:bg-[#2A2A27]"
+              >
+                <ImageIcon className="h-3.5 w-3.5" />
+                <span>Probar con foto de muestra</span>
+              </button>
+            </div>
+
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept="image/*"
+              className="hidden"
+              onChange={(e) => {
+                const file = e.target.files?.[0];
+                if (file) handleFileSelected(file);
+                e.target.value = '';
+              }}
+            />
+            <input
+              ref={cameraInputRef}
+              type="file"
+              accept="image/*"
+              capture="environment"
+              className="hidden"
+              onChange={(e) => {
+                const file = e.target.files?.[0];
+                if (file) handleFileSelected(file);
+                e.target.value = '';
+              }}
+            />
+
+            {!previewUrl ? (
+              <div className="mt-4 flex flex-col items-center justify-center rounded-xl border border-dashed border-[#CBC6BC] bg-[#FAF9F6] px-6 py-10 text-center dark:border-[#42423D] dark:bg-[#141413]">
+                <Camera className="h-8 w-8 text-[#64615A] dark:text-[#A3A199]" />
+                <p className="mt-3 text-sm font-medium text-[#1C1B18] dark:text-[#F4F4F0]">
+                  Suba o tome una fotografía del termohigrómetro
+                </p>
+                <p className="mt-1 text-xs text-[#64615A] dark:text-[#A3A199]">
+                  La lectura se extraerá automáticamente al cargar la imagen
+                </p>
+                <div className="mt-5 flex flex-wrap items-center justify-center gap-3">
+                  <button
+                    type="button"
+                    onClick={() => cameraInputRef.current?.click()}
+                    className="inline-flex items-center gap-2 rounded-lg bg-[#1C1B18] px-4 py-2 text-sm font-medium text-[#F6F5F2] transition-colors hover:bg-[#33312C] dark:bg-[#F4F4F0] dark:text-[#141413] dark:hover:bg-[#E0DFDA]"
+                  >
+                    <Camera className="h-4 w-4" />
+                    <span>Tomar Foto</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => fileInputRef.current?.click()}
+                    className="inline-flex items-center gap-2 rounded-lg border border-[#E5E2DC] bg-white px-4 py-2 text-sm font-medium text-[#1C1B18] transition-colors hover:bg-[#F6F5F2] dark:border-[#32322E] dark:bg-[#20201E] dark:text-[#F4F4F0] dark:hover:bg-[#2A2A27]"
+                  >
+                    <Upload className="h-4 w-4" />
+                    <span>Subir Imagen</span>
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <div className="mt-4 space-y-3">
+                <div className="relative overflow-hidden rounded-xl border border-[#E5E2DC] bg-[#141413] dark:border-[#32322E]">
+                  <img
+                    src={previewUrl}
+                    alt="Evidencia fotográfica del instrumento de medición"
+                    referrerPolicy="no-referrer"
+                    className="max-h-72 w-full object-contain"
+                  />
+                  {analyzing && (
+                    <div className="absolute inset-0 flex flex-col items-center justify-center bg-black/60 text-white backdrop-blur-[1px]">
+                      <RefreshCw className="h-6 w-6 animate-spin" />
+                      <span className="mt-2 text-sm font-medium">
+                        Analizando pantalla e identificando unidades...
+                      </span>
+                    </div>
+                  )}
+                </div>
+
+                <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                  <span className="text-[#64615A] dark:text-[#A3A199]">
+                    {analysisInfo
+                      ? `${analysisInfo.tipoInstrumento} · Confianza ${analysisInfo.confianza}${
+                          analysisInfo.notasLectura ? ` · ${analysisInfo.notasLectura}` : ''
+                        }`
+                      : 'Imagen cargada lista para verificación'}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => fileInputRef.current?.click()}
+                    className="font-medium text-[#1C1B18] underline underline-offset-2 dark:text-[#F4F4F0]"
+                  >
+                    Cambiar foto
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {analysisError && (
+              <div
+                className="mt-3 flex items-start gap-2 rounded-lg border border-[#E07A5F]/40 bg-[#E07A5F]/10 p-3 text-xs text-[#7C2B17] dark:text-[#F09D87]"
+                role="alert"
+              >
+                <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+                <span>{analysisError} Puede ingresar o corregir los valores manualmente abajo.</span>
+              </div>
+            )}
+          </section>
+
+          {/* Paso 2: Extracción Automática (IA) y Verificación */}
+          <section className="rounded-xl border border-[#E5E2DC] bg-white p-6 dark:border-[#32322E] dark:bg-[#20201E]">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h2 className="font-display text-base font-semibold text-[#1C1B18] dark:text-[#F4F4F0]">
+                  02. Lectura Extraída y Marca Temporal
+                </h2>
+                <p className="mt-0.5 text-xs text-[#64615A] dark:text-[#A3A199]">
+                  Verifique o ajuste los valores detectados antes de confirmar
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={handleSyncSystemClock}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-[#E5E2DC] bg-[#F6F5F2] px-3 py-1.5 text-xs font-medium text-[#1C1B18] transition-colors hover:bg-[#EAE7DF] dark:border-[#32322E] dark:bg-[#141413] dark:text-[#F4F4F0] dark:hover:bg-[#2A2A27]"
+              >
+                <Clock className="h-3.5 w-3.5" />
+                <span>Usar fecha/hora actual</span>
+              </button>
+            </div>
+
+            <div className="mt-5 grid gap-4 sm:grid-cols-2">
+              <div>
+                <label
+                  htmlFor="temp-input"
+                  className="flex items-center gap-1.5 text-xs font-medium text-[#64615A] dark:text-[#A3A199]"
+                >
+                  <Thermometer className="h-3.5 w-3.5" />
+                  <span>Temperatura</span>
+                </label>
+                <div className="mt-1.5 flex gap-2">
+                  <input
+                    id="temp-input"
+                    type="number"
+                    step="0.1"
+                    required
+                    value={temperatura}
+                    onChange={(e) => setTemperatura(e.target.value)}
+                    placeholder="24.8"
+                    className="w-full rounded-lg border border-[#E5E2DC] bg-[#F6F5F2] px-3.5 py-2.5 font-mono text-base font-medium text-[#1C1B18] outline-none transition-colors focus:border-[#1C1B18] dark:border-[#32322E] dark:bg-[#141413] dark:text-[#F4F4F0] dark:focus:border-[#F4F4F0]"
+                  />
+                  <div className="flex shrink-0 rounded-lg border border-[#E5E2DC] bg-[#F6F5F2] p-1 dark:border-[#32322E] dark:bg-[#141413]">
+                    {(['°C', '°F'] as TempUnit[]).map((unit) => (
+                      <button
+                        key={unit}
+                        type="button"
+                        onClick={() => setUnidadTemp(unit)}
+                        className={`rounded-md px-2.5 py-1 font-mono text-xs font-semibold transition-colors ${
+                          unidadTemp === unit
+                            ? 'bg-white text-[#1C1B18] shadow-xs dark:bg-[#2A2A27] dark:text-[#F4F4F0]'
+                            : 'text-[#64615A] hover:text-[#1C1B18] dark:text-[#A3A199] dark:hover:text-[#F4F4F0]'
+                        }`}
+                      >
+                        {unit}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </div>
+
+              <div>
+                <label
+                  htmlFor="hum-input"
+                  className="flex items-center gap-1.5 text-xs font-medium text-[#64615A] dark:text-[#A3A199]"
+                >
+                  <Droplets className="h-3.5 w-3.5" />
+                  <span>Humedad Relativa (%)</span>
+                </label>
+                <div className="relative mt-1.5">
+                  <input
+                    id="hum-input"
+                    type="number"
+                    step="0.1"
+                    min="0"
+                    max="100"
+                    required
+                    value={humedad}
+                    onChange={(e) => setHumedad(e.target.value)}
+                    placeholder="61.4"
+                    className="w-full rounded-lg border border-[#E5E2DC] bg-[#F6F5F2] px-3.5 py-2.5 pr-12 font-mono text-base font-medium text-[#1C1B18] outline-none transition-colors focus:border-[#1C1B18] dark:border-[#32322E] dark:bg-[#141413] dark:text-[#F4F4F0] dark:focus:border-[#F4F4F0]"
+                  />
+                  <span className="pointer-events-none absolute right-3.5 top-1/2 -translate-y-1/2 font-mono text-xs text-[#64615A] dark:text-[#A3A199]">
+                    % HR
+                  </span>
+                </div>
+              </div>
+
+              <div>
+                <label
+                  htmlFor="fecha-input"
+                  className="text-xs font-medium text-[#64615A] dark:text-[#A3A199]"
+                >
+                  Fecha de Lectura
+                </label>
+                <input
+                  id="fecha-input"
+                  type="date"
+                  required
+                  value={fecha}
+                  onChange={(e) => setFecha(e.target.value)}
+                  className="mt-1.5 w-full rounded-lg border border-[#E5E2DC] bg-[#F6F5F2] px-3.5 py-2.5 font-mono text-sm text-[#1C1B18] outline-none transition-colors focus:border-[#1C1B18] dark:border-[#32322E] dark:bg-[#141413] dark:text-[#F4F4F0] dark:focus:border-[#F4F4F0]"
+                />
+              </div>
+
+              <div>
+                <label
+                  htmlFor="hora-input"
+                  className="text-xs font-medium text-[#64615A] dark:text-[#A3A199]"
+                >
+                  Hora de Lectura
+                </label>
+                <input
+                  id="hora-input"
+                  type="time"
+                  required
+                  value={hora}
+                  onChange={(e) => setHora(e.target.value)}
+                  className="mt-1.5 w-full rounded-lg border border-[#E5E2DC] bg-[#F6F5F2] px-3.5 py-2.5 font-mono text-sm text-[#1C1B18] outline-none transition-colors focus:border-[#1C1B18] dark:border-[#32322E] dark:bg-[#141413] dark:text-[#F4F4F0] dark:focus:border-[#F4F4F0]"
+                />
+              </div>
+            </div>
+          </section>
+        </div>
+
+        {/* Right Column: Confirmation (and optional assignment for Admin) */}
+        <div className="space-y-6 lg:col-span-5">
+          {allowAssignment && (
+            <section className="rounded-xl border border-[#E5E2DC] bg-white p-6 dark:border-[#32322E] dark:bg-[#20201E]">
+              <h2 className="font-display text-base font-semibold text-[#1C1B18] dark:text-[#F4F4F0]">
+                03. Asignación Operativa (Opcional)
+              </h2>
+              <p className="mt-0.5 text-xs text-[#64615A] dark:text-[#A3A199]">
+                Puede asignar el barco ahora o dejarlo pendiente en la bandeja de asignaciones
+              </p>
+
+              <div className="mt-5 space-y-5">
+                <div>
+                  <label
+                    htmlFor="barco-input"
+                    className="flex items-center gap-1.5 text-xs font-medium text-[#64615A] dark:text-[#A3A199]"
+                  >
+                    <Ship className="h-3.5 w-3.5" />
+                    <span>Barco / Embarcación</span>
+                  </label>
+                  <input
+                    id="barco-input"
+                    type="text"
+                    value={barco}
+                    onChange={(e) => setBarco(e.target.value)}
+                    placeholder="Dejar vacío para asignar después"
+                    className="mt-1.5 w-full rounded-lg border border-[#E5E2DC] bg-[#F6F5F2] px-3.5 py-2.5 text-sm font-medium text-[#1C1B18] outline-none transition-colors focus:border-[#1C1B18] dark:border-[#32322E] dark:bg-[#141413] dark:text-[#F4F4F0] dark:focus:border-[#F4F4F0]"
+                  />
+                  <div className="mt-2 flex flex-wrap gap-1.5">
+                    {vesselSuggestions.map((vessel) => (
+                      <button
+                        key={vessel}
+                        type="button"
+                        onClick={() => setBarco(barco === vessel ? '' : vessel)}
+                        className={`rounded-md border px-2.5 py-1 text-xs transition-colors ${
+                          barco === vessel
+                            ? 'border-[#1C1B18] bg-[#1C1B18] text-[#F6F5F2] dark:border-[#F4F4F0] dark:bg-[#F4F4F0] dark:text-[#141413]'
+                            : 'border-[#E5E2DC] bg-[#F6F5F2] text-[#64615A] hover:text-[#1C1B18] dark:border-[#32322E] dark:bg-[#141413] dark:text-[#A3A199] dark:hover:text-[#F4F4F0]'
+                        }`}
+                      >
+                        {vessel}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div>
+                  <span className="block text-xs font-medium text-[#64615A] dark:text-[#A3A199]">
+                    Ubicación / Punto de Extracción
+                  </span>
+                  <div className="mt-2 grid grid-cols-2 gap-2.5">
+                    {LOCATION_POINTS.map((point) => {
+                      const active = ubicacion === point;
+                      return (
+                        <button
+                          key={point}
+                          type="button"
+                          onClick={() => setUbicacion(active ? '' : point)}
+                          className={`rounded-lg border px-3 py-2.5 text-sm font-medium transition-colors ${
+                            active
+                              ? 'border-[#1C1B18] bg-[#1C1B18] text-[#F6F5F2] dark:border-[#F4F4F0] dark:bg-[#F4F4F0] dark:text-[#141413]'
+                              : 'border-[#E5E2DC] bg-[#F6F5F2] text-[#1C1B18] hover:bg-[#EAE7DF] dark:border-[#32322E] dark:bg-[#141413] dark:text-[#F4F4F0] dark:hover:bg-[#2A2A27]'
+                          }`}
+                        >
+                          {point}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                <div>
+                  <label
+                    htmlFor="obs-input"
+                    className="text-xs font-medium text-[#64615A] dark:text-[#A3A199]"
+                  >
+                    Observación de la extracción (Opcional)
+                  </label>
+                  <textarea
+                    id="obs-input"
+                    rows={2}
+                    maxLength={240}
+                    value={observaciones}
+                    onChange={(e) => setObservaciones(e.target.value)}
+                    placeholder="Ej. Sin presencia de condensación en tapa de escotilla..."
+                    className="mt-1.5 w-full resize-none rounded-lg border border-[#E5E2DC] bg-[#F6F5F2] px-3.5 py-2 text-sm text-[#1C1B18] outline-none transition-colors focus:border-[#1C1B18] dark:border-[#32322E] dark:bg-[#141413] dark:text-[#F4F4F0] dark:focus:border-[#F4F4F0]"
+                  />
+                </div>
+              </div>
+            </section>
+          )}
+
+          {/* Resumen de Confirmación */}
+          <section className="rounded-xl border border-[#E5E2DC] bg-white p-6 dark:border-[#32322E] dark:bg-[#20201E]">
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="font-display text-base font-semibold text-[#1C1B18] dark:text-[#F4F4F0]">
+                {allowAssignment ? '04. Resumen de Confirmación' : '03. Resumen de Confirmación'}
+              </h2>
+              {previewStatus && <StatusLabel status={previewStatus} />}
+            </div>
+
+            <dl className="mt-4 divide-y divide-[#E5E2DC] text-sm dark:divide-[#32322E]">
+              <div className="flex items-center justify-between py-2.5">
+                <dt className="text-[#64615A] dark:text-[#A3A199]">Lectura Térmica</dt>
+                <dd className="font-mono font-semibold text-[#1C1B18] dark:text-[#F4F4F0]">
+                  {hasValidReadings ? `${parsedTemp.toFixed(1)} ${unidadTemp}` : '—'}
+                </dd>
+              </div>
+              <div className="flex items-center justify-between py-2.5">
+                <dt className="text-[#64615A] dark:text-[#A3A199]">Humedad Relativa</dt>
+                <dd className="font-mono font-semibold text-[#1C1B18] dark:text-[#F4F4F0]">
+                  {hasValidReadings ? `${parsedHum.toFixed(1)} %` : '—'}
+                </dd>
+              </div>
+              <div className="flex items-center justify-between py-2.5">
+                <dt className="text-[#64615A] dark:text-[#A3A199]">Fecha y Hora</dt>
+                <dd className="font-mono text-xs text-[#1C1B18] dark:text-[#F4F4F0]">
+                  {fecha} · {hora}
+                </dd>
+              </div>
+              {allowAssignment ? (
+                <>
+                  <div className="flex items-center justify-between py-2.5">
+                    <dt className="text-[#64615A] dark:text-[#A3A199]">Barco</dt>
+                    <dd className="font-medium text-[#1C1B18] dark:text-[#F4F4F0]">
+                      {barco.trim() || 'Por asignar'}
+                    </dd>
+                  </div>
+                  <div className="flex items-center justify-between py-2.5">
+                    <dt className="text-[#64615A] dark:text-[#A3A199]">Ubicación</dt>
+                    <dd className="font-medium text-[#1C1B18] dark:text-[#F4F4F0]">
+                      {ubicacion || 'Por asignar'}
+                    </dd>
+                  </div>
+                </>
+              ) : (
+                <div className="flex items-center justify-between py-2.5">
+                  <dt className="text-[#64615A] dark:text-[#A3A199]">Asignación de Barco</dt>
+                  <dd className="text-xs font-medium text-[#64615A] dark:text-[#A3A199]">
+                    A cargo de Administración
+                  </dd>
+                </div>
+              )}
+            </dl>
+
+            {saveError && (
+              <p className="mt-3 text-xs font-medium text-[#9C3B22] dark:text-[#E07A5F]" role="alert">
+                {saveError}
+              </p>
+            )}
+
+            <div className="mt-5 flex items-center gap-3">
+              <button
+                type="submit"
+                disabled={saving || !isFormComplete}
+                className="flex-1 rounded-xl bg-[#1C1B18] px-5 py-3 text-sm font-semibold text-[#F6F5F2] transition-colors hover:bg-[#33312C] disabled:cursor-not-allowed disabled:opacity-40 dark:bg-[#F4F4F0] dark:text-[#141413] dark:hover:bg-[#E0DFDA]"
+              >
+                {saving ? 'Guardando...' : 'Guardar Registro'}
+              </button>
+              <button
+                type="button"
+                onClick={handleResetForm}
+                disabled={saving}
+                className="rounded-xl border border-[#E5E2DC] bg-white px-4 py-3 text-sm font-medium text-[#64615A] transition-colors hover:bg-[#F6F5F2] hover:text-[#1C1B18] dark:border-[#32322E] dark:bg-[#20201E] dark:text-[#A3A199] dark:hover:bg-[#2A2A27] dark:hover:text-[#F4F4F0]"
+              >
+                Limpiar
+              </button>
+            </div>
+          </section>
+        </div>
+      </form>
+    </div>
+  );
+};

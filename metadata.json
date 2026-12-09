@@ -1,0 +1,10 @@
+{
+  "name": "TermoPuerto",
+  "description": "Sistema de control de temperatura y humedad para embarcaciones, silos y bodegas de almacenamiento con extracción multimodal IA, Google Sheets y Google Calendar.",
+  "requestFramePermissions": [
+    "camera"
+  ],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

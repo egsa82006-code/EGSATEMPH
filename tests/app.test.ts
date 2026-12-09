@@ -1,0 +1,406 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import type { Server } from 'node:http';
+import {
+  computeRecordStatus,
+  isRecordUnassigned,
+  toCelsius,
+  type InspectionRecord,
+} from '../src/types/inventory.ts';
+import { buildExportRows } from '../src/utils/exportExcel.ts';
+import {
+  buildReportPdfDoc,
+  computeReportAnalytics,
+  filterRecordsForReport,
+  type ReportFilterConfig,
+} from '../src/utils/reportPdf.ts';
+import { extractSpreadsheetId } from '../src/services/googleWorkspace.ts';
+import { createApp } from '../server.ts';
+
+let server: Server;
+let baseUrl = '';
+let tmpDir = '';
+
+test.before(async () => {
+  tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'termopuerto-test-'));
+  const app = await createApp({ dataDir: tmpDir, attachFrontend: false });
+  await new Promise<void>((resolve) => {
+    server = app.listen(0, '127.0.0.1', () => {
+      const addr = server.address();
+      if (addr && typeof addr !== 'string') {
+        baseUrl = `http://127.0.0.1:${addr.port}`;
+      }
+      resolve();
+    });
+  });
+});
+
+test.after(async () => {
+  if (server) {
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  }
+  if (tmpDir && fs.existsSync(tmpDir)) {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test('Domain: toCelsius converts °F to °C and preserves °C', () => {
+  assert.equal(toCelsius(25, '°C'), 25);
+  assert.equal(toCelsius(68, '°F'), 20);
+  assert.equal(toCelsius(86, '°F'), 30);
+});
+
+test('Domain: computeRecordStatus evaluates Normal, Advertencia, and Alerta accurately', () => {
+  assert.equal(computeRecordStatus(24.8, '°C', 61.4), 'Normal');
+  assert.equal(computeRecordStatus(24.0, '°C', 15.8), 'Normal');
+  assert.equal(computeRecordStatus(27.3, '°C', 15.8), 'Advertencia');
+  assert.equal(computeRecordStatus(26.5, '°C', 55), 'Advertencia');
+  assert.equal(computeRecordStatus(22.0, '°C', 68), 'Advertencia');
+  assert.equal(computeRecordStatus(30.5, '°C', 50), 'Alerta');
+  assert.equal(computeRecordStatus(4.5, '°C', 50), 'Alerta');
+  assert.equal(computeRecordStatus(24.0, '°C', 76.0), 'Alerta');
+  assert.equal(computeRecordStatus(88.0, '°F', 50), 'Alerta');
+});
+
+test('Domain: isRecordUnassigned detects Sin asignar vessels or locations', () => {
+  const base: InspectionRecord = {
+    id: 'REG-1',
+    fecha: '2026-12-07',
+    hora: '10:00',
+    barco: 'Sin asignar',
+    ubicacion: 'Sin asignar',
+    temperatura: 24,
+    unidadTemp: '°C',
+    humedad: 58,
+    observaciones: '',
+    estado: 'Normal',
+    createdAt: '2026-12-07T10:00:00.000Z',
+  };
+
+  assert.equal(isRecordUnassigned(base), true);
+  assert.equal(isRecordUnassigned({ ...base, barco: 'MV Orion Leader' }), true);
+  assert.equal(isRecordUnassigned({ ...base, ubicacion: 'Silo 1' }), true);
+  assert.equal(
+    isRecordUnassigned({ ...base, barco: 'MV Orion Leader', ubicacion: 'Silo 1' }),
+    false
+  );
+});
+
+test('Utils: buildExportRows outputs exact 10 audit columns', () => {
+  const sample: InspectionRecord = {
+    id: 'REG-20261207-099',
+    fecha: '2026-12-07',
+    hora: '12:00',
+    barco: 'MV Pacific Grain',
+    ubicacion: 'Bodega 2 Soya',
+    temperatura: 25.4,
+    unidadTemp: '°C',
+    humedad: 60.2,
+    observaciones: 'Sin novedad',
+    estado: 'Normal',
+    createdAt: '2026-12-07T12:00:00.000Z',
+  };
+
+  const rows = buildExportRows([sample]);
+  assert.equal(rows.length, 1);
+  assert.deepEqual(Object.keys(rows[0]), [
+    'ID_Registro',
+    'Fecha',
+    'Hora',
+    'Barco',
+    'Ubicación (Silo/Bodega)',
+    'Temperatura',
+    'Unidad_Temp',
+    'Humedad_%',
+    'Observaciones',
+    'Estado',
+  ]);
+  assert.equal(rows[0].Barco, 'MV Pacific Grain');
+  assert.equal(rows[0]['Ubicación (Silo/Bodega)'], 'Bodega 2 Soya');
+});
+
+test('Workspace: extractSpreadsheetId parses URLs and raw IDs', () => {
+  assert.equal(
+    extractSpreadsheetId('https://docs.google.com/spreadsheets/d/1BxiMVs0XRA5nFMdKvBdBZjgmUUqptlbs74OgvE2upms/edit#gid=0'),
+    '1BxiMVs0XRA5nFMdKvBdBZjgmUUqptlbs74OgvE2upms'
+  );
+  assert.equal(
+    extractSpreadsheetId('1BxiMVs0XRA5nFMdKvBdBZjgmUUqptlbs74OgvE2upms'),
+    '1BxiMVs0XRA5nFMdKvBdBZjgmUUqptlbs74OgvE2upms'
+  );
+});
+
+test('API Auth & RBAC: blocks unauthenticated requests, locks first-run claim, and enforces role access', async () => {
+  const healthRes = await fetch(`${baseUrl}/api/health`);
+  assert.equal(healthRes.status, 200);
+
+  // Unauthenticated access to records and OCR must fail with 401
+  const unauthRecords = await fetch(`${baseUrl}/api/records`);
+  assert.equal(unauthRecords.status, 401);
+
+  const unauthOcr = await fetch(`${baseUrl}/api/analyze-image`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ imageBase64: 'abc', mimeType: 'image/jpeg' }),
+  });
+  assert.equal(unauthOcr.status, 401);
+
+  // Initial status shows unconfigured before first claim
+  const statusBefore = await (await fetch(`${baseUrl}/api/auth/status`)).json();
+  assert.equal(statusBefore.operatorConfigured, false);
+  assert.equal(statusBefore.adminConfigured, false);
+
+  // Claim operator and admin user-chosen passwords once
+  const opClaim = await fetch(`${baseUrl}/api/auth/claim`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ role: 'operator', password: 'op-shift-pass' }),
+  });
+  assert.equal(opClaim.status, 201);
+  const { token: opToken } = await opClaim.json();
+  assert.ok(opToken);
+
+  // Second claim attempt for operator must be rejected with 409
+  const opReclaim = await fetch(`${baseUrl}/api/auth/claim`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ role: 'operator', password: 'hijack-pass' }),
+  });
+  assert.equal(opReclaim.status, 409);
+
+  const adminClaim = await fetch(`${baseUrl}/api/auth/claim`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ role: 'admin', password: 'admin-master-pass' }),
+  });
+  assert.equal(adminClaim.status, 201);
+  const { token: adminToken } = await adminClaim.json();
+  assert.ok(adminToken);
+
+  // Wrong password login rejected with 401
+  const badLogin = await fetch(`${baseUrl}/api/auth/login`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ role: 'admin', password: 'wrong-password' }),
+  });
+  assert.equal(badLogin.status, 401);
+
+  // Operator token cannot perform admin-only bulk-assign or delete (403)
+  const opForbiddenAssign = await fetch(`${baseUrl}/api/records/bulk-assign`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${opToken}`,
+    },
+    body: JSON.stringify({ ids: ['REG-2026-001'], barco: 'MV Test', ubicacion: 'Silo 1' }),
+  });
+  assert.equal(opForbiddenAssign.status, 403);
+
+  // Operator capture -> Admin bulk-assign -> Edit -> Delete lifecycle
+  const createRes = await fetch(`${baseUrl}/api/records`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${opToken}`,
+    },
+    body: JSON.stringify({
+      fecha: '2026-12-07',
+      hora: '12:45',
+      barco: 'Attempted Spoof Vessel',
+      ubicacion: 'Silo 1',
+      temperatura: 27.3,
+      unidadTemp: '°C',
+      humedad: 15.8,
+      capturadoPor: 'Operador Test',
+    }),
+  });
+  assert.equal(createRes.status, 201);
+  const createdData = await createRes.json();
+  const createdId = createdData.record.id;
+  // Server enforces Sin asignar for operator captures even if spoofed in request body
+  assert.equal(createdData.record.barco, 'Sin asignar');
+  assert.equal(createdData.record.ubicacion, 'Sin asignar');
+  assert.equal(createdData.record.estado, 'Advertencia');
+
+  const assignRes = await fetch(`${baseUrl}/api/records/bulk-assign`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${adminToken}`,
+    },
+    body: JSON.stringify({
+      ids: [createdId],
+      barco: 'MV Test Orion',
+      ubicacion: 'Bodega 2 Soya',
+      observaciones: 'Asignación verificada en prueba',
+    }),
+  });
+  assert.equal(assignRes.status, 200);
+
+  const editRes = await fetch(`${baseUrl}/api/records/${encodeURIComponent(createdId)}`, {
+    method: 'PUT',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${adminToken}`,
+    },
+    body: JSON.stringify({ temperatura: 31.8 }),
+  });
+  assert.equal(editRes.status, 200);
+  const editData = await editRes.json();
+  assert.equal(editData.record.estado, 'Alerta');
+
+  const delRes = await fetch(`${baseUrl}/api/records/${encodeURIComponent(createdId)}`, {
+    method: 'DELETE',
+    headers: { Authorization: `Bearer ${adminToken}` },
+  });
+  assert.equal(delRes.status, 200);
+
+  // User changes password and older token is invalidated
+  const changeRes = await fetch(`${baseUrl}/api/auth/change-password`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${opToken}`,
+    },
+    body: JSON.stringify({
+      currentPassword: 'op-shift-pass',
+      newPassword: 'op-new-password',
+    }),
+  });
+  assert.equal(changeRes.status, 200);
+  const { token: newOpToken } = await changeRes.json();
+  assert.ok(newOpToken);
+
+  const oldTokenCheck = await fetch(`${baseUrl}/api/records`, {
+    headers: { Authorization: `Bearer ${opToken}` },
+  });
+  assert.equal(oldTokenCheck.status, 401);
+
+  const newTokenCheck = await fetch(`${baseUrl}/api/records`, {
+    headers: { Authorization: `Bearer ${newOpToken}` },
+  });
+  assert.equal(newTokenCheck.status, 200);
+});
+
+test('API: rejects invalid payloads with JSON 400 errors', async () => {
+  const loginRes = await fetch(`${baseUrl}/api/auth/login`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ role: 'admin', password: 'admin-master-pass' }),
+  });
+  const { token: adminToken } = await loginRes.json();
+
+  const badHumidity = await fetch(`${baseUrl}/api/records`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${adminToken}`,
+    },
+    body: JSON.stringify({
+      fecha: '2026-12-07',
+      hora: '12:00',
+      temperatura: 25,
+      unidadTemp: '°C',
+      humedad: 150,
+    }),
+  });
+  assert.equal(badHumidity.status, 400);
+
+  const emptyImg = await fetch(`${baseUrl}/api/analyze-image`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${adminToken}`,
+    },
+    body: JSON.stringify({ imageBase64: '', mimeType: 'image/jpeg' }),
+  });
+  assert.equal(emptyImg.status, 400);
+});
+
+test('Reports: filters by time range/vessel/location/status, computes dashboard KPIs, and generates PDF', () => {
+  const sampleRecords: InspectionRecord[] = [
+    {
+      id: 'REG-1',
+      fecha: '2026-12-08',
+      hora: '08:00',
+      barco: 'MV Orion Leader',
+      ubicacion: 'Silo 1',
+      temperatura: 24.0,
+      unidadTemp: '°C',
+      humedad: 58.0,
+      observaciones: 'Normal',
+      estado: 'Normal',
+      createdAt: '2026-12-08T08:00:00.000Z',
+    },
+    {
+      id: 'REG-2',
+      fecha: '2026-12-09',
+      hora: '10:30',
+      barco: 'MV Orion Leader',
+      ubicacion: 'Silo 2',
+      temperatura: 31.5,
+      unidadTemp: '°C',
+      humedad: 78.0,
+      observaciones: 'Punto caliente',
+      estado: 'Alerta',
+      createdAt: '2026-12-09T10:30:00.000Z',
+    },
+    {
+      id: 'REG-3',
+      fecha: '2026-12-09',
+      hora: '15:00',
+      barco: 'MV Nordic Star',
+      ubicacion: 'Bodega 2 Soya',
+      temperatura: 25.0,
+      unidadTemp: '°C',
+      humedad: 60.0,
+      observaciones: 'Estable',
+      estado: 'Normal',
+      createdAt: '2026-12-09T15:00:00.000Z',
+    },
+  ];
+
+  const config: ReportFilterConfig = {
+    preset: 'custom',
+    dateFrom: '2026-12-09',
+    timeFrom: '09:00',
+    dateTo: '2026-12-09',
+    timeTo: '18:00',
+    vessel: 'MV Orion Leader',
+    locations: ['Silo 2'],
+    statuses: ['Alerta'],
+    includeDashboard: true,
+    includeSummaryByGroup: true,
+    includeTable: true,
+    includeSignatures: true,
+    showHeaderSubtitle: false,
+    headerSubtitle: '',
+    reportTitle: 'Reporte Turno Prueba',
+    reportNotes: 'Verificación de alerta térmica',
+    authorName: 'QA Admin',
+  };
+
+  const filtered = filterRecordsForReport(sampleRecords, config);
+  assert.equal(filtered.length, 1);
+  assert.equal(filtered[0].id, 'REG-2');
+
+  const analytics = computeReportAnalytics(filtered);
+  assert.equal(analytics.total, 1);
+  assert.equal(analytics.avgTempC, 31.5);
+  assert.equal(analytics.alertCount, 1);
+  assert.equal(analytics.compliancePct, 0);
+
+  const doc = buildReportPdfDoc(filtered, config);
+  const pdfBytes = doc.output('arraybuffer');
+  assert.ok(pdfBytes.byteLength > 1000);
+
+  const docWithSubtitle = buildReportPdfDoc(filtered, {
+    ...config,
+    showHeaderSubtitle: true,
+    headerSubtitle: 'Terminal Granelera Sur',
+  });
+  assert.ok(docWithSubtitle.output('arraybuffer').byteLength > 1000);
+});

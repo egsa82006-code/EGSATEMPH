@@ -1,0 +1,142 @@
+{
+  "entities": {
+    "InspectionRecord": {
+      "title": "InspectionRecord",
+      "description": "Registro de control de temperatura y humedad para embarcaciones, silos y bodegas de almacenamiento.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Identificador único del registro (ej. REG-20261208-001).",
+          "minLength": 3,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "fecha": {
+          "type": "string",
+          "description": "Fecha de la medición en formato YYYY-MM-DD.",
+          "minLength": 10,
+          "maxLength": 10,
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+        },
+        "hora": {
+          "type": "string",
+          "description": "Hora de la medición en formato HH:mm.",
+          "minLength": 5,
+          "maxLength": 5,
+          "pattern": "^\\d{2}:\\d{2}$"
+        },
+        "barco": {
+          "type": "string",
+          "description": "Nombre o código de la embarcación, o 'Sin asignar'.",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "ubicacion": {
+          "type": "string",
+          "description": "Punto de extracción o almacenamiento.",
+          "enum": ["Silo 1", "Silo 2", "Silo 3", "Bodega 2 Soya", "Sin asignar"],
+          "maxLength": 32
+        },
+        "temperatura": {
+          "type": "number",
+          "description": "Valor numérico de temperatura medida."
+        },
+        "unidadTemp": {
+          "type": "string",
+          "description": "Unidad de medida térmica.",
+          "enum": ["°C", "°F"],
+          "maxLength": 4
+        },
+        "humedad": {
+          "type": "number",
+          "description": "Porcentaje de humedad relativa o de grano (0 a 100)."
+        },
+        "observaciones": {
+          "type": "string",
+          "description": "Notas breves de la captura o asignación.",
+          "maxLength": 500
+        },
+        "estado": {
+          "type": "string",
+          "description": "Clasificación operativa de la medición.",
+          "enum": ["Normal", "Advertencia", "Alerta"],
+          "maxLength": 20
+        },
+        "capturadoPor": {
+          "type": "string",
+          "description": "Rol o turno que registró la medición.",
+          "maxLength": 64
+        },
+        "tipoInstrumento": {
+          "type": "string",
+          "description": "Tipo de instrumento detectado por OCR.",
+          "maxLength": 120
+        },
+        "ownerId": {
+          "type": "string",
+          "description": "UID de Firebase Auth del usuario creador del registro.",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Marca temporal del servidor al crear el documento."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Marca temporal del servidor en la última modificación."
+        }
+      },
+      "required": [
+        "id",
+        "fecha",
+        "hora",
+        "barco",
+        "ubicacion",
+        "temperatura",
+        "unidadTemp",
+        "humedad",
+        "observaciones",
+        "estado",
+        "ownerId",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "AdminUser": {
+      "title": "AdminUser",
+      "description": "Registro de usuario con privilegios de administrador en TermoPuerto.",
+      "type": "object",
+      "properties": {
+        "email": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 128
+        },
+        "role": {
+          "type": "string",
+          "enum": ["admin"],
+          "maxLength": 16
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["email", "role", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/inspection_records/{recordId}": {
+      "schema": { "$ref": "#/entities/InspectionRecord" },
+      "description": "Colección principal de mediciones térmicas y de humedad en embarcaciones, silos y bodegas."
+    },
+    "/admins/{adminUid}": {
+      "schema": { "$ref": "#/entities/AdminUser" },
+      "description": "Lista de UIDs autorizados como administradores."
+    }
+  }
+}

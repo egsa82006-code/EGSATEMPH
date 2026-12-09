@@ -1,0 +1,116 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Pillar 1 / Global Safety Net: Default-deny catch-all
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Global Primitives
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedEmail() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isAdmin() {
+      return isVerifiedEmail() && (
+        request.auth.token.email == 'egsa82006@gmail.com' ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function isValidInspectionRecord(data) {
+      return data.keys().hasAll([
+          'id', 'fecha', 'hora', 'barco', 'ubicacion',
+          'temperatura', 'unidadTemp', 'humedad', 'observaciones',
+          'estado', 'ownerId', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'fecha', 'hora', 'barco', 'ubicacion',
+          'temperatura', 'unidadTemp', 'humedad', 'observaciones',
+          'estado', 'capturadoPor', 'tipoInstrumento',
+          'ownerId', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.id) &&
+        data.id.size() >= 3 && data.id.size() <= 64 &&
+        data.fecha is string && data.fecha.size() == 10 && data.fecha.matches('^\\d{4}-\\d{2}-\\d{2}$') &&
+        data.hora is string && data.hora.size() == 5 && data.hora.matches('^\\d{2}:\\d{2}$') &&
+        data.barco is string && data.barco.size() >= 1 && data.barco.size() <= 100 &&
+        data.ubicacion is string && data.ubicacion.size() <= 32 &&
+        data.ubicacion in ['Silo 1', 'Silo 2', 'Silo 3', 'Bodega 2 Soya', 'Sin asignar'] &&
+        (data.temperatura is int || data.temperatura is float) &&
+        data.temperatura >= -60 && data.temperatura <= 150 &&
+        data.unidadTemp is string && data.unidadTemp.size() <= 4 &&
+        data.unidadTemp in ['°C', '°F'] &&
+        (data.humedad is int || data.humedad is float) &&
+        data.humedad >= 0 && data.humedad <= 100 &&
+        data.observaciones is string && data.observaciones.size() <= 500 &&
+        data.estado is string && data.estado.size() <= 20 &&
+        data.estado in ['Normal', 'Advertencia', 'Alerta'] &&
+        (!('capturadoPor' in data) || (data.capturadoPor is string && data.capturadoPor.size() <= 64)) &&
+        (!('tipoInstrumento' in data) || (data.tipoInstrumento is string && data.tipoInstrumento.size() <= 120)) &&
+        data.ownerId is string && data.ownerId.size() >= 1 && data.ownerId.size() <= 128 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    match /inspection_records/{recordId} {
+      allow get: if isVerifiedEmail() && isValidId(recordId) && (
+        existing().ownerId == request.auth.uid || isAdmin()
+      );
+
+      allow list: if isVerifiedEmail() && (
+        resource.data.ownerId == request.auth.uid || isAdmin()
+      );
+
+      allow create: if isVerifiedEmail() &&
+        isValidId(recordId) &&
+        isValidInspectionRecord(incoming()) &&
+        incoming().id == recordId &&
+        incoming().ownerId == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+
+      allow update: if isVerifiedEmail() &&
+        isValidId(recordId) &&
+        isValidInspectionRecord(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().ownerId == existing().ownerId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (
+          (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly([
+            'fecha', 'hora', 'barco', 'ubicacion', 'temperatura',
+            'unidadTemp', 'humedad', 'observaciones', 'estado', 'updatedAt'
+          ])) ||
+          (existing().ownerId == request.auth.uid &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['observaciones', 'updatedAt']))
+        );
+
+      allow delete: if isValidId(recordId) && isAdmin();
+    }
+
+    match /admins/{adminUid} {
+      allow get: if isVerifiedEmail() && isValidId(adminUid) && (
+        request.auth.uid == adminUid || isAdmin()
+      );
+      allow list: if isAdmin();
+      allow create, update, delete: if false;
+    }
+  }
+}

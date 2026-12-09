@@ -1,0 +1,989 @@
+import 'dotenv/config';
+import crypto from 'crypto';
+import express from 'express';
+import type { NextFunction, Request, Response } from 'express';
+import fs from 'fs';
+import path from 'path';
+import { fileURLToPath, pathToFileURL } from 'url';
+import { GoogleGenAI, Type } from '@google/genai';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+
+type UserRole = 'operator' | 'admin';
+type LocationPoint = 'Silo 1' | 'Silo 2' | 'Silo 3' | 'Bodega 2 Soya';
+type AssignedLocation = LocationPoint | 'Sin asignar';
+type TempUnit = '°C' | '°F';
+type RecordStatus = 'Normal' | 'Advertencia' | 'Alerta';
+
+interface InspectionRecord {
+  id: string;
+  fecha: string;
+  hora: string;
+  barco: string;
+  ubicacion: AssignedLocation;
+  temperatura: number;
+  unidadTemp: TempUnit;
+  humedad: number;
+  observaciones: string;
+  estado: RecordStatus;
+  capturadoPor?: string;
+  tipoInstrumento?: string;
+  createdAt: string;
+}
+
+interface StoredCredential {
+  salt: string;
+  hash: string;
+  version: number;
+  updatedAt: string;
+}
+
+interface CredentialsStore {
+  operator?: StoredCredential;
+  admin?: StoredCredential;
+}
+
+interface AuthSession {
+  role: UserRole;
+  ver: number;
+  iat: number;
+  exp: number;
+}
+
+const VALID_LOCATIONS: LocationPoint[] = ['Silo 1', 'Silo 2', 'Silo 3', 'Bodega 2 Soya'];
+const ALL_ALLOWED_LOCATIONS: AssignedLocation[] = [...VALID_LOCATIONS, 'Sin asignar'];
+const DEFAULT_DATA_DIR = path.resolve(__dirname, 'data');
+const SESSION_TTL_MS = 12 * 60 * 60 * 1000;
+const SESSION_SECRET =
+  process.env.SESSION_SECRET && process.env.SESSION_SECRET.trim().length >= 16
+    ? process.env.SESSION_SECRET.trim()
+    : crypto.randomBytes(32).toString('hex');
+
+const authSessionByReq = new WeakMap<Request, AuthSession>();
+
+function toCelsius(temp: number, unit: TempUnit): number {
+  return unit === '°F' ? ((temp - 32) * 5) / 9 : temp;
+}
+
+function computeStatus(temperatura: number, unidadTemp: TempUnit, humedad: number): RecordStatus {
+  const tempC = toCelsius(temperatura, unidadTemp);
+  if (tempC > 30 || tempC < 5 || humedad > 75) {
+    return 'Alerta';
+  }
+  if (tempC > 26 || humedad > 65) {
+    return 'Advertencia';
+  }
+  return 'Normal';
+}
+
+function getInitialSeedRecords(): InspectionRecord[] {
+  const now = new Date();
+  const formatOffsetDate = (daysAgo: number): string => {
+    const d = new Date(now);
+    d.setDate(d.getDate() - daysAgo);
+    const y = d.getFullYear();
+    const m = String(d.getMonth() + 1).padStart(2, '0');
+    const day = String(d.getDate()).padStart(2, '0');
+    return `${y}-${m}-${day}`;
+  };
+
+  const seeds: Array<Omit<InspectionRecord, 'estado' | 'createdAt'>> = [
+    {
+      id: 'REG-2026-001',
+      fecha: formatOffsetDate(4),
+      hora: '08:15',
+      barco: 'MV Orion Leader',
+      ubicacion: 'Silo 1',
+      temperatura: 22.4,
+      unidadTemp: '°C',
+      humedad: 54.2,
+      observaciones: 'Lectura inicial de descarga sin condensación en escotilla.',
+      capturadoPor: 'Turno Mañana',
+      tipoInstrumento: 'Termohigrómetro digital LCD',
+    },
+    {
+      id: 'REG-2026-002',
+      fecha: formatOffsetDate(4),
+      hora: '14:30',
+      barco: 'MV Orion Leader',
+      ubicacion: 'Silo 2',
+      temperatura: 23.9,
+      unidadTemp: '°C',
+      humedad: 58.6,
+      observaciones: 'Ventilación basal operando de manera nominal.',
+      capturadoPor: 'Turno Tarde',
+      tipoInstrumento: 'Termohigrómetro digital LCD',
+    },
+    {
+      id: 'REG-2026-003',
+      fecha: formatOffsetDate(3),
+      hora: '09:40',
+      barco: 'MV Nordic Star',
+      ubicacion: 'Bodega 2 Soya',
+      temperatura: 27.6,
+      unidadTemp: '°C',
+      humedad: 68.4,
+      observaciones: 'Incremento térmico en sector proa; se activa aireación.',
+      capturadoPor: 'Turno Mañana',
+      tipoInstrumento: 'Sonda multipunto digital',
+    },
+    {
+      id: 'REG-2026-004',
+      fecha: formatOffsetDate(2),
+      hora: '11:20',
+      barco: 'MV Nordic Star',
+      ubicacion: 'Silo 3',
+      temperatura: 24.1,
+      unidadTemp: '°C',
+      humedad: 59.0,
+      observaciones: 'Parámetros estables tras trasiego parcial.',
+      capturadoPor: 'Turno Mañana',
+      tipoInstrumento: 'Termohigrómetro digital LCD',
+    },
+    {
+      id: 'REG-2026-005',
+      fecha: formatOffsetDate(2),
+      hora: '17:05',
+      barco: 'MV Southern Cross',
+      ubicacion: 'Bodega 2 Soya',
+      temperatura: 31.2,
+      unidadTemp: '°C',
+      humedad: 76.8,
+      observaciones: 'Punto caliente detectado cerca de mamparo estribor. Requiere revisión.',
+      capturadoPor: 'Turno Tarde',
+      tipoInstrumento: 'Termohigrómetro digital LCD',
+    },
+    {
+      id: 'REG-2026-006',
+      fecha: formatOffsetDate(1),
+      hora: '07:50',
+      barco: 'MV Southern Cross',
+      ubicacion: 'Silo 1',
+      temperatura: 23.2,
+      unidadTemp: '°C',
+      humedad: 55.8,
+      observaciones: 'Control matinal post-ventilación nocturna.',
+      capturadoPor: 'Turno Mañana',
+      tipoInstrumento: 'Dial analógico',
+    },
+    {
+      id: 'REG-2026-007',
+      fecha: formatOffsetDate(1),
+      hora: '16:10',
+      barco: 'MV Pacific Grain',
+      ubicacion: 'Silo 2',
+      temperatura: 25.0,
+      unidadTemp: '°C',
+      humedad: 61.5,
+      observaciones: 'Muestra tomada en compuerta superior de inspección.',
+      capturadoPor: 'Turno Tarde',
+      tipoInstrumento: 'Termohigrómetro digital LCD',
+    },
+    {
+      id: 'REG-2026-008',
+      fecha: formatOffsetDate(0),
+      hora: '08:30',
+      barco: 'MV Orion Leader',
+      ubicacion: 'Silo 3',
+      temperatura: 24.4,
+      unidadTemp: '°C',
+      humedad: 60.2,
+      observaciones: 'Ronda matinal completa sin anomalías en grano.',
+      capturadoPor: 'Turno Mañana',
+      tipoInstrumento: 'Termohigrómetro digital LCD',
+    },
+    {
+      id: 'REG-2026-009',
+      fecha: formatOffsetDate(0),
+      hora: '11:45',
+      barco: 'Sin asignar',
+      ubicacion: 'Sin asignar',
+      temperatura: 24.8,
+      unidadTemp: '°C',
+      humedad: 61.4,
+      observaciones: '',
+      capturadoPor: 'Operador',
+      tipoInstrumento: 'Termohigrómetro digital LCD',
+    },
+  ];
+
+  return seeds.map((item) => ({
+    ...item,
+    estado: computeStatus(item.temperatura, item.unidadTemp, item.humedad),
+    createdAt: `${item.fecha}T${item.hora}:00.000Z`,
+  }));
+}
+
+function createStorageHelpers(dataDir: string) {
+  const resolvedDataDir = path.resolve(dataDir);
+  const recordsFile = path.join(resolvedDataDir, 'records.json');
+  const authFile = path.join(resolvedDataDir, 'auth-credentials.json');
+
+  function ensureStorage(): void {
+    if (!fs.existsSync(resolvedDataDir)) {
+      fs.mkdirSync(resolvedDataDir, { recursive: true });
+    }
+    if (!fs.existsSync(recordsFile)) {
+      fs.writeFileSync(recordsFile, JSON.stringify(getInitialSeedRecords(), null, 2), 'utf-8');
+    }
+  }
+
+  function readRecords(): InspectionRecord[] {
+    ensureStorage();
+    try {
+      const raw = fs.readFileSync(recordsFile, 'utf-8');
+      const parsed = JSON.parse(raw);
+      return Array.isArray(parsed) ? parsed : [];
+    } catch {
+      return [];
+    }
+  }
+
+  function writeRecords(records: InspectionRecord[]): void {
+    ensureStorage();
+    fs.writeFileSync(recordsFile, JSON.stringify(records, null, 2), 'utf-8');
+  }
+
+  function readCredentials(): CredentialsStore {
+    ensureStorage();
+    if (!fs.existsSync(authFile)) return {};
+    try {
+      const raw = fs.readFileSync(authFile, 'utf-8');
+      const parsed = JSON.parse(raw);
+      return parsed && typeof parsed === 'object' ? (parsed as CredentialsStore) : {};
+    } catch {
+      return {};
+    }
+  }
+
+  function writeCredentials(store: CredentialsStore): void {
+    ensureStorage();
+    fs.writeFileSync(authFile, JSON.stringify(store, null, 2), { encoding: 'utf-8', mode: 0o600 });
+  }
+
+  return { readRecords, writeRecords, readCredentials, writeCredentials };
+}
+
+function hashPasswordScrypt(password: string): { salt: string; hash: string } {
+  const salt = crypto.randomBytes(16).toString('hex');
+  const hash = crypto.scryptSync(password, salt, 64).toString('hex');
+  return { salt, hash };
+}
+
+function verifyPasswordScrypt(password: string, salt: string, expectedHex: string): boolean {
+  const derived = crypto.scryptSync(password, salt, 64);
+  const expected = Buffer.from(expectedHex, 'hex');
+  if (derived.length !== expected.length) return false;
+  return crypto.timingSafeEqual(derived, expected);
+}
+
+function verifyEnvPasscode(candidate: string, envSecret: string): boolean {
+  const a = crypto.createHash('sha256').update(candidate, 'utf8').digest();
+  const b = crypto.createHash('sha256').update(envSecret, 'utf8').digest();
+  return crypto.timingSafeEqual(a, b);
+}
+
+function getEnvPasscode(role: UserRole): string | null {
+  const raw = role === 'admin' ? process.env.ADMIN_PASSCODE : process.env.OPERATOR_PASSCODE;
+  if (typeof raw === 'string' && raw.trim().length > 0) {
+    return raw.trim();
+  }
+  return null;
+}
+
+function isValidUserPassword(value: unknown): value is string {
+  return typeof value === 'string' && value.length >= 4 && value.length <= 128 && value.trim().length >= 4;
+}
+
+function signSessionToken(role: UserRole, ver: number): { token: string; expiresAt: number } {
+  const iat = Date.now();
+  const exp = iat + SESSION_TTL_MS;
+  const payload: AuthSession = { role, ver, iat, exp };
+  const encoded = Buffer.from(JSON.stringify(payload), 'utf-8').toString('base64url');
+  const sig = crypto.createHmac('sha256', SESSION_SECRET).update(encoded).digest('base64url');
+  return { token: `${encoded}.${sig}`, expiresAt: exp };
+}
+
+function verifySessionToken(token: string): AuthSession | null {
+  const parts = token.split('.');
+  if (parts.length !== 2) return null;
+  const [encoded, providedSig] = parts;
+  if (!encoded || !providedSig) return null;
+
+  const expectedSig = crypto.createHmac('sha256', SESSION_SECRET).update(encoded).digest('base64url');
+  const a = Buffer.from(providedSig, 'utf8');
+  const b = Buffer.from(expectedSig, 'utf8');
+  if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) return null;
+
+  try {
+    const parsed = JSON.parse(Buffer.from(encoded, 'base64url').toString('utf-8')) as AuthSession;
+    if (
+      (parsed.role !== 'operator' && parsed.role !== 'admin') ||
+      typeof parsed.exp !== 'number' ||
+      typeof parsed.ver !== 'number' ||
+      parsed.exp <= Date.now()
+    ) {
+      return null;
+    }
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+function generateNextId(records: InspectionRecord[], fecha: string): string {
+  const dateCompact = fecha.replace(/-/g, '') || new Date().toISOString().slice(0, 10).replace(/-/g, '');
+  let maxSeq = records.length;
+  for (const r of records) {
+    const parts = r.id.split('-');
+    const num = Number(parts[parts.length - 1]);
+    if (!Number.isNaN(num) && num > maxSeq) {
+      maxSeq = num;
+    }
+  }
+  return `REG-${dateCompact}-${String(maxSeq + 1).padStart(3, '0')}`;
+}
+
+function getGeminiClient(): GoogleGenAI | null {
+  const apiKey = process.env.GEMINI_API_KEY;
+  if (!apiKey || apiKey === 'MY_GEMINI_API_KEY') {
+    return null;
+  }
+  return new GoogleGenAI({
+    apiKey,
+    httpOptions: {
+      headers: {
+        'User-Agent': 'aistudio-build',
+      },
+    },
+  });
+}
+
+export async function createApp(options?: { dataDir?: string; attachFrontend?: boolean }) {
+  const app = express();
+  const dataDir = options?.dataDir || DEFAULT_DATA_DIR;
+  const { readRecords, writeRecords, readCredentials, writeCredentials } = createStorageHelpers(dataDir);
+
+  const loginFailures = new Map<string, { count: number; resetAt: number }>();
+  const claimedInFlight = new Set<UserRole>();
+
+  app.use(express.json({ limit: '15mb' }));
+
+  const getRoleState = (role: UserRole) => {
+    const envSecret = getEnvPasscode(role);
+    const creds = readCredentials();
+    const stored = creds[role];
+    return {
+      configured: Boolean(envSecret || stored),
+      managedByEnv: Boolean(envSecret),
+      envSecret,
+      stored,
+      currentVer: envSecret ? 0 : (stored?.version ?? 1),
+    };
+  };
+
+  const requireAuth = (req: Request, res: Response, next: NextFunction) => {
+    const authHeader = req.headers.authorization;
+    if (!authHeader || !authHeader.startsWith('Bearer ')) {
+      res.status(401).json({ error: 'Sesión requerida. Ingrese con su perfil para continuar.' });
+      return;
+    }
+    const token = authHeader.slice(7).trim();
+    const session = verifySessionToken(token);
+    if (!session) {
+      res.status(401).json({ error: 'Sesión inválida o expirada. Inicie sesión nuevamente.' });
+      return;
+    }
+
+    const state = getRoleState(session.role);
+    if (!state.configured || (!state.managedByEnv && session.ver !== state.currentVer)) {
+      res.status(401).json({ error: 'La contraseña de este perfil fue actualizada. Inicie sesión nuevamente.' });
+      return;
+    }
+
+    authSessionByReq.set(req, session);
+    next();
+  };
+
+  const requireAdmin = (req: Request, res: Response, next: NextFunction) => {
+    requireAuth(req, res, () => {
+      const session = authSessionByReq.get(req);
+      if (!session || session.role !== 'admin') {
+        res.status(403).json({ error: 'Acción reservada exclusivamente al perfil Administrador.' });
+        return;
+      }
+      next();
+    });
+  };
+
+  app.get('/api/health', (_req: Request, res: Response) => {
+    res.json({ ok: true });
+  });
+
+  app.get('/api/auth/status', (_req: Request, res: Response) => {
+    const operatorState = getRoleState('operator');
+    const adminState = getRoleState('admin');
+    res.json({
+      operatorConfigured: operatorState.configured,
+      adminConfigured: adminState.configured,
+      operatorManagedByEnv: operatorState.managedByEnv,
+      adminManagedByEnv: adminState.managedByEnv,
+    });
+  });
+
+  app.post('/api/auth/claim', (req: Request, res: Response) => {
+    const { role, password } = req.body ?? {};
+    if (role !== 'operator' && role !== 'admin') {
+      res.status(400).json({ error: 'Perfil no válido.' });
+      return;
+    }
+    const targetRole: UserRole = role;
+    if (!isValidUserPassword(password)) {
+      res.status(400).json({ error: 'La contraseña debe tener entre 4 y 128 caracteres.' });
+      return;
+    }
+    if (claimedInFlight.has(targetRole)) {
+      res.status(409).json({ error: 'Configuración en curso. Intente nuevamente.' });
+      return;
+    }
+
+    claimedInFlight.add(targetRole);
+    try {
+      const state = getRoleState(targetRole);
+      if (state.configured) {
+        res.status(409).json({
+          error: 'Este perfil ya tiene una contraseña configurada. Ingrese con su clave actual.',
+        });
+        return;
+      }
+
+      const { salt, hash } = hashPasswordScrypt(password);
+      const creds = readCredentials();
+      const nextVer = 1;
+      creds[targetRole] = {
+        salt,
+        hash,
+        version: nextVer,
+        updatedAt: new Date().toISOString(),
+      };
+      writeCredentials(creds);
+
+      const { token, expiresAt } = signSessionToken(targetRole, nextVer);
+      res.status(201).json({
+        token,
+        role: targetRole,
+        expiresAt,
+        managedByEnv: false,
+      });
+    } finally {
+      claimedInFlight.delete(targetRole);
+    }
+  });
+
+  app.post('/api/auth/login', (req: Request, res: Response) => {
+    const { role, password } = req.body ?? {};
+    if (role !== 'operator' && role !== 'admin') {
+      res.status(400).json({ error: 'Seleccione un perfil válido.' });
+      return;
+    }
+    if (typeof password !== 'string' || password.length === 0 || password.length > 128) {
+      res.status(400).json({ error: 'Ingrese su contraseña de acceso.' });
+      return;
+    }
+
+    const rateKey = `${req.ip || 'local'}:${role}`;
+    const now = Date.now();
+    const record = loginFailures.get(rateKey);
+    if (record && record.resetAt > now && record.count >= 10) {
+      res.status(429).json({
+        error: 'Demasiados intentos fallidos. Espere unos minutos antes de reintentar.',
+      });
+      return;
+    }
+
+    const state = getRoleState(role);
+    if (!state.configured) {
+      res.status(409).json({
+        error: 'Este perfil aún no tiene contraseña inicial configurada.',
+      });
+      return;
+    }
+
+    let valid = false;
+    if (state.envSecret) {
+      valid = verifyEnvPasscode(password, state.envSecret);
+    } else if (state.stored) {
+      valid = verifyPasswordScrypt(password, state.stored.salt, state.stored.hash);
+    }
+
+    if (!valid) {
+      const nextCount = record && record.resetAt > now ? record.count + 1 : 1;
+      loginFailures.set(rateKey, { count: nextCount, resetAt: now + 5 * 60 * 1000 });
+      res.status(401).json({
+        error: `Contraseña incorrecta para ${role === 'operator' ? 'Operador' : 'Administrador'}.`,
+      });
+      return;
+    }
+
+    loginFailures.delete(rateKey);
+    const { token, expiresAt } = signSessionToken(role, state.currentVer);
+    res.json({
+      token,
+      role,
+      expiresAt,
+      managedByEnv: state.managedByEnv,
+    });
+  });
+
+  app.get('/api/auth/me', requireAuth, (req: Request, res: Response) => {
+    const session = authSessionByReq.get(req)!;
+    const state = getRoleState(session.role);
+    res.json({
+      role: session.role,
+      managedByEnv: state.managedByEnv,
+      operatorManagedByEnv: getRoleState('operator').managedByEnv,
+    });
+  });
+
+  app.post('/api/auth/change-password', requireAuth, (req: Request, res: Response) => {
+    const session = authSessionByReq.get(req)!;
+    const { currentPassword, newPassword } = req.body ?? {};
+    const state = getRoleState(session.role);
+
+    if (state.managedByEnv) {
+      res.status(400).json({
+        error: 'La contraseña de este perfil está definida en variables de entorno del servidor.',
+      });
+      return;
+    }
+    if (typeof currentPassword !== 'string' || !state.stored) {
+      res.status(400).json({ error: 'Ingrese su contraseña actual.' });
+      return;
+    }
+    if (!verifyPasswordScrypt(currentPassword, state.stored.salt, state.stored.hash)) {
+      res.status(401).json({ error: 'La contraseña actual no es correcta.' });
+      return;
+    }
+    if (!isValidUserPassword(newPassword)) {
+      res.status(400).json({ error: 'La nueva contraseña debe tener entre 4 y 128 caracteres.' });
+      return;
+    }
+
+    const { salt, hash } = hashPasswordScrypt(newPassword);
+    const nextVer = state.stored.version + 1;
+    const creds = readCredentials();
+    creds[session.role] = {
+      salt,
+      hash,
+      version: nextVer,
+      updatedAt: new Date().toISOString(),
+    };
+    writeCredentials(creds);
+
+    const { token, expiresAt } = signSessionToken(session.role, nextVer);
+    res.json({
+      token,
+      role: session.role,
+      expiresAt,
+      managedByEnv: false,
+    });
+  });
+
+  app.post('/api/auth/admin-set-operator-password', requireAdmin, (req: Request, res: Response) => {
+    const { newPassword } = req.body ?? {};
+    const operatorState = getRoleState('operator');
+    if (operatorState.managedByEnv) {
+      res.status(400).json({
+        error: 'La contraseña de Operativo está administrada por variable de entorno (OPERATOR_PASSCODE).',
+      });
+      return;
+    }
+    if (!isValidUserPassword(newPassword)) {
+      res.status(400).json({ error: 'La nueva contraseña de Operativo debe tener entre 4 y 128 caracteres.' });
+      return;
+    }
+
+    const { salt, hash } = hashPasswordScrypt(newPassword);
+    const nextVer = (operatorState.stored?.version ?? 0) + 1;
+    const creds = readCredentials();
+    creds.operator = {
+      salt,
+      hash,
+      version: nextVer,
+      updatedAt: new Date().toISOString(),
+    };
+    writeCredentials(creds);
+
+    res.json({ ok: true });
+  });
+
+  app.get('/api/records', requireAuth, (_req: Request, res: Response) => {
+    const records = readRecords().sort((a, b) => {
+      const aKey = `${a.fecha} ${a.hora}`;
+      const bKey = `${b.fecha} ${b.hora}`;
+      return bKey.localeCompare(aKey);
+    });
+    res.json({ records });
+  });
+
+  app.post('/api/records', requireAuth, (req: Request, res: Response) => {
+    const session = authSessionByReq.get(req)!;
+    const {
+      fecha,
+      hora,
+      barco,
+      ubicacion,
+      temperatura,
+      unidadTemp,
+      humedad,
+      observaciones,
+      capturadoPor,
+      tipoInstrumento,
+    } = req.body ?? {};
+
+    const cleanBarco =
+      session.role === 'admin' && typeof barco === 'string' && barco.trim().length > 0
+        ? barco.trim()
+        : 'Sin asignar';
+
+    const cleanUbicacion: AssignedLocation =
+      session.role === 'admin' && ALL_ALLOWED_LOCATIONS.includes(ubicacion)
+        ? ubicacion
+        : 'Sin asignar';
+
+    const tempNum = Number(temperatura);
+    const humNum = Number(humedad);
+    if (Number.isNaN(tempNum) || Number.isNaN(humNum)) {
+      res.status(400).json({ error: 'Temperatura y humedad deben ser valores numéricos válidos.' });
+      return;
+    }
+
+    if (humNum < 0 || humNum > 100) {
+      res.status(400).json({ error: 'La humedad relativa debe estar entre 0% y 100%.' });
+      return;
+    }
+
+    const cleanUnit: TempUnit = unidadTemp === '°F' ? '°F' : '°C';
+    const cleanFecha = typeof fecha === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(fecha)
+      ? fecha
+      : new Date().toISOString().slice(0, 10);
+    const cleanHora = typeof hora === 'string' && /^\d{2}:\d{2}$/.test(hora)
+      ? hora
+      : new Date().toTimeString().slice(0, 5);
+
+    const records = readRecords();
+    const newRecord: InspectionRecord = {
+      id: generateNextId(records, cleanFecha),
+      fecha: cleanFecha,
+      hora: cleanHora,
+      barco: cleanBarco,
+      ubicacion: cleanUbicacion,
+      temperatura: Number(tempNum.toFixed(1)),
+      unidadTemp: cleanUnit,
+      humedad: Number(humNum.toFixed(1)),
+      observaciones:
+        session.role === 'admin' && typeof observaciones === 'string' ? observaciones.trim() : '',
+      estado: computeStatus(tempNum, cleanUnit, humNum),
+      capturadoPor: typeof capturadoPor === 'string' ? capturadoPor.trim() : 'Operador',
+      tipoInstrumento: typeof tipoInstrumento === 'string' ? tipoInstrumento.trim() : undefined,
+      createdAt: new Date().toISOString(),
+    };
+
+    records.unshift(newRecord);
+    writeRecords(records);
+
+    res.status(201).json({ record: newRecord });
+  });
+
+  app.post('/api/records/bulk-assign', requireAdmin, (req: Request, res: Response) => {
+    const { ids, barco, ubicacion, observaciones } = req.body ?? {};
+    if (!Array.isArray(ids) || ids.length === 0) {
+      res.status(400).json({ error: 'Seleccione al menos una medición para asignar.' });
+      return;
+    }
+    if (!barco || typeof barco !== 'string' || !barco.trim() || barco.trim() === 'Sin asignar') {
+      res.status(400).json({ error: 'Debe indicar el barco o embarcación.' });
+      return;
+    }
+    if (!VALID_LOCATIONS.includes(ubicacion)) {
+      res.status(400).json({ error: 'Seleccione una ubicación válida (Silo 1, Silo 2, Silo 3 o Bodega 2 Soya).' });
+      return;
+    }
+
+    const idSet = new Set<string>(ids.map(String));
+    const records = readRecords();
+    const updatedRecords: InspectionRecord[] = [];
+
+    const nextRecords = records.map((r) => {
+      if (!idSet.has(r.id)) return r;
+      const updated: InspectionRecord = {
+        ...r,
+        barco: barco.trim(),
+        ubicacion,
+        observaciones:
+          typeof observaciones === 'string' && observaciones.trim().length > 0
+            ? observaciones.trim()
+            : r.observaciones,
+      };
+      updatedRecords.push(updated);
+      return updated;
+    });
+
+    if (updatedRecords.length === 0) {
+      res.status(404).json({ error: 'No se encontraron registros con los IDs seleccionados.' });
+      return;
+    }
+
+    writeRecords(nextRecords);
+    res.json({ updatedRecords });
+  });
+
+  app.put('/api/records/:id', requireAdmin, (req: Request, res: Response) => {
+    const { id } = req.params;
+    const records = readRecords();
+    const idx = records.findIndex((r) => r.id === id);
+    if (idx === -1) {
+      res.status(404).json({ error: 'Registro no encontrado.' });
+      return;
+    }
+
+    const existing = records[idx];
+    const {
+      fecha = existing.fecha,
+      hora = existing.hora,
+      barco = existing.barco,
+      ubicacion = existing.ubicacion,
+      temperatura = existing.temperatura,
+      unidadTemp = existing.unidadTemp,
+      humedad = existing.humedad,
+      observaciones = existing.observaciones,
+    } = req.body ?? {};
+
+    const cleanBarco =
+      typeof barco === 'string' && barco.trim().length > 0 ? barco.trim() : 'Sin asignar';
+
+    if (!ALL_ALLOWED_LOCATIONS.includes(ubicacion)) {
+      res.status(400).json({ error: 'Ubicación inválida.' });
+      return;
+    }
+
+    const tempNum = Number(temperatura);
+    const humNum = Number(humedad);
+    if (Number.isNaN(tempNum) || Number.isNaN(humNum) || humNum < 0 || humNum > 100) {
+      res.status(400).json({ error: 'Valores numéricos inválidos para temperatura o humedad.' });
+      return;
+    }
+
+    const cleanUnit: TempUnit = unidadTemp === '°F' ? '°F' : '°C';
+    const updated: InspectionRecord = {
+      ...existing,
+      fecha: String(fecha),
+      hora: String(hora),
+      barco: cleanBarco,
+      ubicacion,
+      temperatura: Number(tempNum.toFixed(1)),
+      unidadTemp: cleanUnit,
+      humedad: Number(humNum.toFixed(1)),
+      observaciones: typeof observaciones === 'string' ? observaciones.trim() : existing.observaciones,
+      estado: computeStatus(tempNum, cleanUnit, humNum),
+    };
+
+    records[idx] = updated;
+    writeRecords(records);
+    res.json({ record: updated });
+  });
+
+  app.delete('/api/records/:id', requireAdmin, (req: Request, res: Response) => {
+    const { id } = req.params;
+    const records = readRecords();
+    const filtered = records.filter((r) => r.id !== id);
+    if (filtered.length === records.length) {
+      res.status(404).json({ error: 'Registro no encontrado.' });
+      return;
+    }
+    writeRecords(filtered);
+    res.json({ deletedId: id });
+  });
+
+  app.post('/api/analyze-image', requireAuth, async (req: Request, res: Response) => {
+    const { imageBase64, mimeType } = req.body ?? {};
+
+    if (!imageBase64 || typeof imageBase64 !== 'string') {
+      res.status(400).json({ error: 'Debe proporcionar una imagen válida para analizar.' });
+      return;
+    }
+
+    const allowedMime = ['image/jpeg', 'image/png', 'image/webp', 'image/heic'];
+    const cleanMime = typeof mimeType === 'string' && allowedMime.includes(mimeType) ? mimeType : 'image/jpeg';
+
+    const ai = getGeminiClient();
+    if (!ai) {
+      res.status(503).json({
+        error: 'No se encontró una clave GEMINI_API_KEY configurada en Settings > Secrets.',
+      });
+      return;
+    }
+
+    try {
+      const promptParts = [
+        {
+          inlineData: {
+            mimeType: cleanMime,
+            data: imageBase64,
+          },
+        },
+        {
+          text:
+            'Analiza esta fotografía de un instrumento de medición ambiental o de granos (termohigrómetro digital LCD, medidor de humedad de granos como TwistGrain Pro, dial analógico, sensor de silo/bodega o bitácora manuscrita). ' +
+            'Extrae con máxima precisión OCR: ' +
+            '1) Temperatura numérica y su unidad exacta ("°C" o "°F"). Si la unidad no es explícita pero el rango es típico ambiental en °C (0-50), usa "°C". ' +
+            '2) Humedad Relativa o Humedad de Grano en porcentaje (% o %RH). ' +
+            '3) Fecha (formato YYYY-MM-DD) y hora (formato HH:mm) SOLO si aparecen visibles en la pantalla o documento; de lo contrario devuelve cadenas vacías "". ' +
+            '4) Tipo de instrumento detectado, nivel de confianza ("Alta", "Media" o "Baja") y una breve nota técnica de lectura en español.',
+        },
+      ];
+
+      const requestConfig = {
+        systemInstruction:
+          'Eres un especialista en metrología industrial y lectura OCR de termohigrómetros y medidores de humedad de granos en terminales portuarias y silos. Nunca inventes lecturas que no estén presentes en la imagen; si un dato no es legible devuelve null para números o "" para texto.',
+        responseMimeType: 'application/json',
+        responseSchema: {
+          type: Type.OBJECT,
+          properties: {
+            temperatura: {
+              type: Type.NUMBER,
+              description: 'Valor numérico de la temperatura leída en el instrumento.',
+            },
+            unidadTemp: {
+              type: Type.STRING,
+              description: 'Unidad de temperatura detectada: "°C" o "°F".',
+            },
+            humedad: {
+              type: Type.NUMBER,
+              description: 'Valor numérico de humedad (% o %RH).',
+            },
+            fechaDetectada: {
+              type: Type.STRING,
+              description: 'Fecha en formato YYYY-MM-DD si aparece en la imagen, o "".',
+            },
+            horaDetectada: {
+              type: Type.STRING,
+              description: 'Hora en formato HH:mm si aparece en la imagen, o "".',
+            },
+            tipoInstrumento: {
+              type: Type.STRING,
+              description: 'Tipo de instrumento o bitácora observada.',
+            },
+            confianza: {
+              type: Type.STRING,
+              description: 'Nivel de confianza de la lectura OCR: Alta, Media o Baja.',
+            },
+            notasLectura: {
+              type: Type.STRING,
+              description: 'Breve descripción de los dígitos o escala leída en la imagen.',
+            },
+          },
+        },
+      };
+
+      const candidateModels = [
+        'gemini-4-hydrogen',
+        'gemini-3.1-flash-lite',
+        'gemini-4-hydrogen',
+        'gemini-3.1-flash-lite',
+      ];
+      let response = null;
+      let lastErr: unknown = null;
+
+      for (let attempt = 0; attempt < candidateModels.length; attempt++) {
+        try {
+          response = await ai.models.generateContent({
+            model: candidateModels[attempt],
+            contents: { parts: promptParts },
+            config: requestConfig,
+          });
+          break;
+        } catch (err: unknown) {
+          lastErr = err;
+          const msg = err instanceof Error ? err.message : String(err);
+          const isTransient = msg.includes('503') || msg.includes('UNAVAILABLE') || msg.includes('429');
+          if (!isTransient || attempt === candidateModels.length - 1) {
+            throw err;
+          }
+          await new Promise((resolve) => setTimeout(resolve, 800 * (attempt + 1)));
+        }
+      }
+
+      if (!response) {
+        throw lastErr ?? new Error('Sin respuesta del servicio de análisis.');
+      }
+
+      const rawText = (response.text ?? '{}').trim();
+      const parsed = JSON.parse(rawText);
+
+      const unidad: TempUnit = parsed.unidadTemp === '°F' || parsed.unidadTemp === 'F' ? '°F' : '°C';
+      const confianza =
+        parsed.confianza === 'Alta' || parsed.confianza === 'Media' || parsed.confianza === 'Baja'
+          ? parsed.confianza
+          : 'Media';
+
+      res.json({
+        analysis: {
+          temperatura: typeof parsed.temperatura === 'number' ? Number(parsed.temperatura.toFixed(1)) : null,
+          unidadTemp: unidad,
+          humedad: typeof parsed.humedad === 'number' ? Number(parsed.humedad.toFixed(1)) : null,
+          fechaDetectada: typeof parsed.fechaDetectada === 'string' ? parsed.fechaDetectada : '',
+          horaDetectada: typeof parsed.horaDetectada === 'string' ? parsed.horaDetectada : '',
+          tipoInstrumento: typeof parsed.tipoInstrumento === 'string' ? parsed.tipoInstrumento : 'Instrumento térmico',
+          confianza,
+          notasLectura: typeof parsed.notasLectura === 'string' ? parsed.notasLectura : '',
+        },
+      });
+    } catch (error: unknown) {
+      const errMsg = error instanceof Error ? error.message : 'Error inesperado al analizar la imagen con Gemini.';
+      console.error('Gemini image analysis error:', error);
+      res.status(502).json({
+        error: `No se pudo procesar la lectura automática de la imagen: ${errMsg}`,
+      });
+    }
+  });
+
+  app.use('/api', (err: unknown, _req: Request, res: Response, _next: express.NextFunction) => {
+    const status = (err as { status?: number })?.status || 500;
+    const message = err instanceof Error ? err.message : 'Error interno en la API.';
+    res.status(status).json({ error: message });
+  });
+
+  if (options?.attachFrontend !== false) {
+    if (process.env.NODE_ENV !== 'production') {
+      const { createServer: createViteServer } = await import('vite');
+      const vite = await createViteServer({
+        server: { middlewareMode: true },
+        appType: 'spa',
+      });
+      app.use(vite.middlewares);
+    } else {
+      const distDir = path.resolve(__dirname, 'dist');
+      app.use(express.static(distDir));
+      app.get('*', (_req: Request, res: Response) => {
+        res.sendFile(path.join(distDir, 'index.html'));
+      });
+    }
+  }
+
+  return app;
+}
+
+const isEntrypoint =
+  typeof process.argv[1] === 'string' &&
+  pathToFileURL(path.resolve(process.argv[1])).href === import.meta.url;
+
+if (isEntrypoint) {
+  const PORT = Number(process.env.PORT) || 3000;
+  createApp().then((app) => {
+    app.listen(PORT, '0.0.0.0', () => {
+      console.log(`TermoPuerto server listening on http://0.0.0.0:${PORT}`);
+    });
+  });
+}
