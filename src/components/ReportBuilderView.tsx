@@ -25,6 +25,7 @@ import {
   formatPeriodLabel,
   getPresetDateRange,
 } from '../utils/reportPdf';
+import { isEmbeddedIframe } from '../utils/backup';
 
 interface ReportBuilderViewProps {
   records: InspectionRecord[];
@@ -79,6 +80,7 @@ export const ReportBuilderView: React.FC<ReportBuilderViewProps> = ({
   });
 
   const [downloading, setDownloading] = useState(false);
+  const [pdfHint, setPdfHint] = useState(false);
 
   const vesselOptions = useMemo(() => {
     return Array.from(new Set(records.map((r) => r.barco))).sort();
@@ -161,6 +163,9 @@ export const ReportBuilderView: React.FC<ReportBuilderViewProps> = ({
     setDownloading(true);
     try {
       downloadReportPdf(filteredRecords, config);
+      if (isEmbeddedIframe()) {
+        setPdfHint(true);
+      }
     } finally {
       setDownloading(false);
     }
@@ -239,6 +244,24 @@ export const ReportBuilderView: React.FC<ReportBuilderViewProps> = ({
           </button>
         </div>
       </div>
+
+      {pdfHint && (
+        <div
+          role="status"
+          className="no-print flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#D4A373]/50 bg-[#D4A373]/15 px-4 py-3 text-xs text-[#43403A] dark:border-[#D4A373]/30 dark:bg-[#D4A373]/10 dark:text-[#D5D2CA]"
+        >
+          <span>
+            Si tu navegador bloqueó la descarga automática del PDF, pulsa <strong>Imprimir Reporte</strong> y elige <strong>Guardar como PDF</strong>.
+          </span>
+          <button
+            type="button"
+            onClick={() => setPdfHint(false)}
+            className="font-medium text-[#1C1B18] underline underline-offset-2 dark:text-[#F4F4F0]"
+          >
+            Cerrar
+          </button>
+        </div>
+      )}
 
       {/* Configuration & Filters Panel (hidden when printing) */}
       <section className="no-print rounded-xl border border-[#E5E2DC] bg-white p-6 dark:border-[#32322E] dark:bg-[#20201E]">

@@ -53,7 +53,7 @@ export function downloadExcelWorkbook(records: InspectionRecord[], filenamePrefi
   XLSX.writeFile(workbook, `${filenamePrefix}_${today}.xlsx`);
 }
 
-export function downloadCsvFile(records: InspectionRecord[], filenamePrefix = 'TermoPuerto_Bitacora'): void {
+export function buildCsvContent(records: InspectionRecord[]): string {
   const headers = [
     'ID_Registro',
     'Fecha',
@@ -95,14 +95,19 @@ export function downloadCsvFile(records: InspectionRecord[], filenamePrefix = 'T
     ),
   ];
 
-  const blob = new Blob(['\uFEFF' + lines.join('\n')], { type: 'text/csv;charset=utf-8;' });
+  return '\uFEFF' + lines.join('\n');
+}
+
+export function downloadCsvFile(records: InspectionRecord[], filenamePrefix = 'TermoPuerto_Bitacora'): void {
+  const blob = new Blob([buildCsvContent(records)], { type: 'text/csv;charset=utf-8;' });
   const url = URL.createObjectURL(blob);
   const link = document.createElement('a');
   const today = new Date().toISOString().slice(0, 10);
   link.href = url;
   link.setAttribute('download', `${filenamePrefix}_${today}.csv`);
+  link.style.display = 'none';
   document.body.appendChild(link);
   link.click();
   document.body.removeChild(link);
-  URL.revokeObjectURL(url);
+  window.setTimeout(() => URL.revokeObjectURL(url), 2500);
 }

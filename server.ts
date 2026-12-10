@@ -815,6 +815,118 @@ export async function createApp(options?: { dataDir?: string; attachFrontend?: b
     res.json({ deletedId: id });
   });
 
+  app.post('/api/records/restore', requireAdmin, (req: Request, res: Response) => {
+    const { records: incomingRecords, mode } = req.body ?? {};
+    const restoreMode = mode === 'replace' ? 'replace' : 'merge';
+
+    if (!Array.isArray(incomingRecords) || incomingRecords.length === 0) {
+      res.status(400).json({ error: 'El respaldo debe incluir al menos un registro válido.' });
+      return;
+    }
+    if (incomingRecords.length > 5000) {
+      res.status(400).json({ error: 'El respaldo excede el máximo permitido (5000 registros).' });
+      return;
+    }
+
+    const validated: InspectionRecord[] = [];
+    for (let i = 0; i < incomingRecords.length; i++) {
+      const item = incomingRecords[i];
+      if (!item || typeof item !== 'object') continue;
+      const r = item as Record<string, unknown>;
+      const fecha = typeof r.fecha === 'string' ? r.fecha.trim() : '';
+      const hora = typeof r.hora === 'string' ? r.hora.trim() : '';
+      const tempNum = Number(r.temperatura);
+      const humNum = Number(r.humedad);
+      if (
+        !/^\d{4}-\d{2}-\d{2}$/.test(fecha) ||
+        !/^\d{2}:\d{2}$/.test(hora) ||
+        !Number.isFinite(tempNum) ||
+        tempNum < -60 ||
+        tempNum > 150 ||
+        !Number.isFinite(humNum) ||
+        humNum < 0 ||
+        humNum > 100
+      ) {
+        continue;
+      }
+
+      const cleanUnit: TempUnit = r.unidadTemp === '°F' ? '°F' : '°C';
+      const rawLoc = typeof r.ubicacion === 'string' ? (r.ubicacion.trim() as AssignedLocation) : 'Sin asignar';
+      const cleanLoc: AssignedLocation = ALL_ALLOWED_LOCATIONS.includes(rawLoc) ? rawLoc : 'Sin asignar';
+      const cleanBarco =
+        typeof r.barco === 'string' && r.barco.trim().length > 0
+          ? r.barco.trim().slice(0, 100)
+          : 'Sin asignar';
+      const rawId = typeof r.id === 'string' ? r.id.trim().replace(/[^a-zA-Z0-9_-]/g, '-') : '';
+      const cleanId =
+        rawId.length >= 3 && rawId.length <= 64
+          ? rawId
+          : `REG-${fecha.replace(/-/g, '')}-RES${String(i + 1).padStart(3, '0')}`;
+
+      const cleanTemp = Number(tempNum.toFixed(1));
+      const cleanHum = Number(humNum.toFixed(1));
+      const rec: InspectionRecord = {
+        id: cleanId,
+        fecha,
+        hora,
+        barco: cleanBarco,
+        ubicacion: cleanLoc,
+        temperatura: cleanTemp,
+        unidadTemp: cleanUnit,
+        humedad: cleanHum,
+        observaciones: typeof r.observaciones === 'string' ? r.observaciones.trim().slice(0, 500) : '',
+        estado: computeStatus(cleanTemp, cleanUnit, cleanHum),
+        createdAt:
+          typeof r.createdAt === 'string' && r.createdAt.trim()
+            ? r.createdAt.trim()
+            : `${fecha}T${hora}:00.000Z`,
+      };
+      if (typeof r.capturadoPor === 'string' && r.capturadoPor.trim()) {
+        rec.capturadoPor = r.capturadoPor.trim().slice(0, 64);
+      }
+      if (typeof r.tipoInstrumento === 'string' && r.tipoInstrumento.trim()) {
+        rec.tipoInstrumento = r.tipoInstrumento.trim().slice(0, 120);
+      }
+      validated.push(rec);
+    }
+
+    if (validated.length === 0) {
+      res.status(400).json({ error: 'Ningún registro del respaldo cumplió el formato requerido.' });
+      return;
+    }
+
+    const current = readRecords();
+    let createdCount = 0;
+    let updatedCount = 0;
+    let finalRecords: InspectionRecord[];
+
+    if (restoreMode === 'replace') {
+      finalRecords = validated;
+      createdCount = validated.length;
+    } else {
+      const byId = new Map<string, InspectionRecord>(current.map((r) => [r.id, r]));
+      for (const rec of validated) {
+        if (byId.has(rec.id)) {
+          updatedCount++;
+        } else {
+          createdCount++;
+        }
+        byId.set(rec.id, rec);
+      }
+      finalRecords = Array.from(byId.values());
+    }
+
+    finalRecords.sort((a, b) => `${b.fecha} ${b.hora}`.localeCompare(`${a.fecha} ${a.hora}`));
+    writeRecords(finalRecords);
+
+    res.json({
+      restoredCount: validated.length,
+      createdCount,
+      updatedCount,
+      records: finalRecords,
+    });
+  });
+
   app.post('/api/analyze-image', requireAuth, async (req: Request, res: Response) => {
     const { imageBase64, mimeType } = req.body ?? {};
 

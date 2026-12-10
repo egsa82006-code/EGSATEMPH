@@ -15,6 +15,9 @@ import { GoogleWorkspacePanel } from './components/GoogleWorkspacePanel';
 import { GoogleSignInButton } from './components/GoogleSignInButton';
 import { ChangePasswordModal } from './components/ChangePasswordModal';
 import { ReportBuilderView } from './components/ReportBuilderView';
+import { BackupModal, RestoreMode } from './components/BackupModal';
+import { PWAInstallButton } from './components/PWAInstallButton';
+import { OfflineIndicator } from './components/OfflineIndicator';
 import type { EditRecordPatch } from './components/EditRecordModal';
 import { apiFetch, clearAppSession, setOnUnauthorized } from './lib/appSession';
 import {
@@ -29,6 +32,7 @@ import {
   createFirestoreRecord,
   deleteFirestoreRecord,
   importLocalRecordsToFirestore,
+  restoreFirestoreRecords,
   subscribeToInspectionRecords,
   updateFirestoreRecord,
 } from './services/firestoreRecords';
@@ -61,6 +65,7 @@ export default function App() {
   const [managedByEnv, setManagedByEnv] = useState<boolean>(false);
   const [operatorManagedByEnv, setOperatorManagedByEnv] = useState<boolean>(false);
   const [passwordModalOpen, setPasswordModalOpen] = useState<boolean>(false);
+  const [backupModalOpen, setBackupModalOpen] = useState<boolean>(false);
 
   const isFirestoreActive = Boolean(firebaseUser && firebaseUser.emailVerified);
 
@@ -73,6 +78,7 @@ export default function App() {
       clearAppSession();
       setRole(null);
       setPasswordModalOpen(false);
+      setBackupModalOpen(false);
     });
     return () => setOnUnauthorized(null);
   }, []);
@@ -164,6 +170,7 @@ export default function App() {
     clearAppSession();
     setRole(null);
     setPasswordModalOpen(false);
+    setBackupModalOpen(false);
     setSyncNotice('');
     setFirestoreError('');
   };
@@ -299,13 +306,63 @@ export default function App() {
     setRecords((prev) => prev.filter((r) => r.id !== deletedId));
   };
 
+  const handleRestoreRecords = async (
+    recordsToRestore: InspectionRecord[],
+    mode: RestoreMode
+  ): Promise<{ createdCount: number; updatedCount: number }> => {
+    if (isFirestoreActive && firebaseUser) {
+      const existingIds = new Set(records.map((r) => r.id));
+      const filteredList =
+        mode === 'missing_only'
+          ? recordsToRestore.filter((r) => !existingIds.has(r.id))
+          : recordsToRestore;
+      if (filteredList.length === 0) {
+        return { createdCount: 0, updatedCount: 0 };
+      }
+      return restoreFirestoreRecords(firebaseUser, filteredList, existingIds, mode === 'merge');
+    }
+
+    const existingIds = new Set(records.map((r) => r.id));
+    const payloadRecords =
+      mode === 'missing_only'
+        ? recordsToRestore.filter((r) => !existingIds.has(r.id))
+        : recordsToRestore;
+
+    if (mode === 'missing_only' && payloadRecords.length === 0) {
+      return { createdCount: 0, updatedCount: 0 };
+    }
+
+    const res = await apiFetch('/api/records/restore', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        records: payloadRecords,
+        mode: mode === 'replace' ? 'replace' : 'merge',
+      }),
+    });
+    const data = await res.json();
+    if (!res.ok) {
+      throw new Error(data?.error || 'No se pudo restaurar el respaldo en el servidor.');
+    }
+    if (Array.isArray(data.records)) {
+      setRecords(data.records as InspectionRecord[]);
+    }
+    return {
+      createdCount: Number(data.createdCount ?? 0),
+      updatedCount: Number(data.updatedCount ?? 0),
+    };
+  };
+
   if (role === null) {
     return (
-      <PinLoginScreen
-        onLogin={handleLogin}
-        isDark={isDark}
-        onToggleTheme={() => setIsDark((prev) => !prev)}
-      />
+      <>
+        <PinLoginScreen
+          onLogin={handleLogin}
+          isDark={isDark}
+          onToggleTheme={() => setIsDark((prev) => !prev)}
+        />
+        <OfflineIndicator />
+      </>
     );
   }
 
@@ -387,8 +444,9 @@ export default function App() {
             </span>
           )}
 
-          {/* Zone 3: Password, Theme Switch & Logout */}
+          {/* Zone 3: Install, Password, Theme Switch & Logout */}
           <div className="flex items-center gap-2.5 shrink-0">
+            <PWAInstallButton compact />
             <button
               type="button"
               onClick={() => setPasswordModalOpen(true)}
@@ -540,6 +598,7 @@ export default function App() {
                   }));
                   setAdminTab('reports');
                 }}
+                onOpenBackup={() => setBackupModalOpen(true)}
               />
             )}
             {adminTab === 'assign' && (
@@ -585,6 +644,18 @@ export default function App() {
         operatorManagedByEnv={operatorManagedByEnv}
         onClose={() => setPasswordModalOpen(false)}
       />
+
+      {role === 'admin' && (
+        <BackupModal
+          open={backupModalOpen}
+          records={records}
+          isFirestoreActive={isFirestoreActive}
+          onClose={() => setBackupModalOpen(false)}
+          onRestoreRecords={handleRestoreRecords}
+        />
+      )}
+
+      <OfflineIndicator />
     </div>
   );
 }

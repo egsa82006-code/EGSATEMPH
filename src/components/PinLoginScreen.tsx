@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import { UserRole } from '../types/inventory';
 import { setAppSession } from '../lib/appSession';
+import { PWAInstallButton } from './PWAInstallButton';
 
 interface AuthStatusResponse {
   operatorConfigured: boolean;
@@ -201,15 +202,18 @@ export const PinLoginScreen: React.FC<PinLoginScreenProps> = ({
                 Acceso por perfil operativo
               </span>
 
-              <button
-                type="button"
-                onClick={onToggleTheme}
-                className="inline-flex items-center gap-2 rounded-lg border border-[#E5E2DC] bg-[#F6F5F2] px-3 py-1.5 text-xs font-medium text-[#1C1B18] transition-colors hover:bg-[#ECEAE3] dark:border-[#32322E] dark:bg-[#141413] dark:text-[#F4F4F0] dark:hover:bg-[#2A2A27]"
-                aria-label={isDark ? 'Cambiar a modo claro' : 'Cambiar a modo oscuro'}
-              >
-                {isDark ? <Sun className="h-3.5 w-3.5" /> : <Moon className="h-3.5 w-3.5" />}
-                <span>{isDark ? 'Modo Claro' : 'Modo Oscuro'}</span>
-              </button>
+              <div className="flex items-center gap-2">
+                <PWAInstallButton showGuideFallback />
+                <button
+                  type="button"
+                  onClick={onToggleTheme}
+                  className="inline-flex items-center gap-2 rounded-lg border border-[#E5E2DC] bg-[#F6F5F2] px-3 py-1.5 text-xs font-medium text-[#1C1B18] transition-colors hover:bg-[#ECEAE3] dark:border-[#32322E] dark:bg-[#141413] dark:text-[#F4F4F0] dark:hover:bg-[#2A2A27]"
+                  aria-label={isDark ? 'Cambiar a modo claro' : 'Cambiar a modo oscuro'}
+                >
+                  {isDark ? <Sun className="h-3.5 w-3.5" /> : <Moon className="h-3.5 w-3.5" />}
+                  <span>{isDark ? 'Modo Claro' : 'Modo Oscuro'}</span>
+                </button>
+              </div>
             </div>
 
             <div className="my-6">

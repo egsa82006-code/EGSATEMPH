@@ -19,6 +19,11 @@ import {
   type ReportFilterConfig,
 } from '../src/utils/reportPdf.ts';
 import { extractSpreadsheetId } from '../src/services/googleWorkspace.ts';
+import {
+  buildBackupPayload,
+  parseAndValidateBackup,
+  stringifyBackup,
+} from '../src/utils/backup.ts';
 import { createApp } from '../server.ts';
 import vercelHandler from '../api/index.ts';
 
@@ -440,4 +445,68 @@ test('Vercel adapter: api/index.ts handles /api/health and /api/auth/status clea
     await new Promise<void>((resolve) => adapterServer.close(() => resolve()));
     fs.rmSync(vercelTmp, { recursive: true, force: true });
   }
+});
+
+test('Backup & Restore: validates backup schema, recomputes status, and enforces admin RBAC', async () => {
+  const sample: InspectionRecord[] = [
+    {
+      id: 'REG-BACKUP-001',
+      fecha: '2026-12-10',
+      hora: '09:15',
+      barco: 'MV Atlantic Grain',
+      ubicacion: 'Silo 1',
+      temperatura: 33.0,
+      unidadTemp: '°C',
+      humedad: 79.0,
+      observaciones: 'Respaldo de prueba',
+      estado: 'Normal', // Intentionally stale/wrong to verify recompute
+      createdAt: '2026-12-10T09:15:00.000Z',
+    },
+  ];
+
+  const payload = buildBackupPayload(sample, 'local');
+  const jsonText = stringifyBackup(payload);
+  const parsed = parseAndValidateBackup(jsonText);
+  assert.equal(parsed.validRecords.length, 1);
+  assert.equal(parsed.validRecords[0].estado, 'Alerta');
+
+  // Operator cannot restore backups (403)
+  const opLogin = await fetch(`${baseUrl}/api/auth/login`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ role: 'operator', password: 'op-new-password' }),
+  });
+  const { token: opToken } = await opLogin.json();
+  assert.ok(opToken);
+
+  const opRestore = await fetch(`${baseUrl}/api/records/restore`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${opToken}`,
+    },
+    body: JSON.stringify({ records: parsed.validRecords, mode: 'merge' }),
+  });
+  assert.equal(opRestore.status, 403);
+
+  // Admin can restore in merge mode
+  const adminLogin = await fetch(`${baseUrl}/api/auth/login`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ role: 'admin', password: 'admin-master-pass' }),
+  });
+  const { token: adminToken } = await adminLogin.json();
+
+  const adminRestore = await fetch(`${baseUrl}/api/records/restore`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${adminToken}`,
+    },
+    body: JSON.stringify({ records: parsed.validRecords, mode: 'merge' }),
+  });
+  assert.equal(adminRestore.status, 200);
+  const restoreBody = await adminRestore.json();
+  assert.equal(restoreBody.createdCount, 1);
+  assert.ok(restoreBody.records.some((r: InspectionRecord) => r.id === 'REG-BACKUP-001'));
 });

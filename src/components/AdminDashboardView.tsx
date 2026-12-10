@@ -9,6 +9,7 @@ import {
   ChevronRight,
   RotateCcw,
   Printer,
+  HardDrive,
 } from 'lucide-react';
 import {
   AssignedLocation,
@@ -22,6 +23,7 @@ import { AdminCharts } from './AdminCharts';
 import { EditRecordModal, EditRecordPatch } from './EditRecordModal';
 import { ConfirmDialog } from './ConfirmDialog';
 import { downloadCsvFile, downloadExcelWorkbook } from '../utils/exportExcel';
+import { isEmbeddedIframe } from '../utils/backup';
 import { apiFetch } from '../lib/appSession';
 
 interface AdminDashboardViewProps {
@@ -35,6 +37,7 @@ interface AdminDashboardViewProps {
   onOpenCapture: () => void;
   onOpenAssign: () => void;
   onOpenReports?: (vessel: string, dateFrom: string, dateTo: string) => void;
+  onOpenBackup?: () => void;
 }
 
 const PAGE_SIZE = 8;
@@ -50,6 +53,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
   onOpenCapture,
   onOpenAssign,
   onOpenReports,
+  onOpenBackup,
 }) => {
   const [vesselFilter, setVesselFilter] = useState<string>('Todos');
   const [locationFilter, setLocationFilter] = useState<'Todos' | AssignedLocation>('Todos');
@@ -57,6 +61,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
   const [dateTo, setDateTo] = useState<string>('');
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [currentPage, setCurrentPage] = useState<number>(1);
+  const [downloadHint, setDownloadHint] = useState<boolean>(false);
 
   const [editingRecord, setEditingRecord] = useState<InspectionRecord | null>(null);
   const [deletingRecord, setDeletingRecord] = useState<InspectionRecord | null>(null);
@@ -178,7 +183,10 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
         <div className="flex flex-wrap items-center gap-2.5">
           <button
             type="button"
-            onClick={() => downloadExcelWorkbook(filteredRecords)}
+            onClick={() => {
+              downloadExcelWorkbook(filteredRecords);
+              if (isEmbeddedIframe()) setDownloadHint(true);
+            }}
             disabled={filteredRecords.length === 0}
             className="inline-flex items-center gap-2 rounded-xl bg-[#1C1B18] px-4 py-2.5 text-sm font-medium text-[#F6F5F2] transition-colors hover:bg-[#33312C] disabled:opacity-40 dark:bg-[#F4F4F0] dark:text-[#141413] dark:hover:bg-[#E0DFDA]"
           >
@@ -187,7 +195,10 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
           </button>
           <button
             type="button"
-            onClick={() => downloadCsvFile(filteredRecords)}
+            onClick={() => {
+              downloadCsvFile(filteredRecords);
+              if (isEmbeddedIframe()) setDownloadHint(true);
+            }}
             disabled={filteredRecords.length === 0}
             className="inline-flex items-center gap-1.5 rounded-xl border border-[#E5E2DC] bg-white px-3.5 py-2.5 text-sm font-medium text-[#1C1B18] transition-colors hover:bg-[#F6F5F2] disabled:opacity-40 dark:border-[#32322E] dark:bg-[#20201E] dark:text-[#F4F4F0] dark:hover:bg-[#2A2A27]"
           >
@@ -204,6 +215,16 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
               <span>Reporte PDF / Imprimir</span>
             </button>
           )}
+          {onOpenBackup && (
+            <button
+              type="button"
+              onClick={onOpenBackup}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-[#E5E2DC] bg-white px-3.5 py-2.5 text-sm font-medium text-[#1C1B18] transition-colors hover:bg-[#F6F5F2] dark:border-[#32322E] dark:bg-[#20201E] dark:text-[#F4F4F0] dark:hover:bg-[#2A2A27]"
+            >
+              <HardDrive className="h-4 w-4" />
+              <span>Copia de Seguridad</span>
+            </button>
+          )}
           <button
             type="button"
             onClick={onOpenWorkspace}
@@ -213,6 +234,33 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
           </button>
         </div>
       </div>
+
+      {downloadHint && onOpenBackup && (
+        <div
+          role="status"
+          className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#D4A373]/50 bg-[#D4A373]/15 px-4 py-3 text-xs text-[#43403A] dark:border-[#D4A373]/30 dark:bg-[#D4A373]/10 dark:text-[#D5D2CA]"
+        >
+          <span>
+            Si tu navegador bloqueó la descarga directa del archivo, abre <strong>Copia de Seguridad</strong> para copiar el CSV/JSON al portapapeles o compartirlo.
+          </span>
+          <div className="flex items-center gap-3">
+            <button
+              type="button"
+              onClick={onOpenBackup}
+              className="font-semibold text-[#1C1B18] underline underline-offset-2 dark:text-[#F4F4F0]"
+            >
+              Abrir Respaldo
+            </button>
+            <button
+              type="button"
+              onClick={() => setDownloadHint(false)}
+              className="text-[#64615A] hover:text-[#1C1B18] dark:text-[#A3A199]"
+            >
+              Cerrar
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* Pending Assignment Callout Banner */}
       {pendingAssignCount > 0 && (

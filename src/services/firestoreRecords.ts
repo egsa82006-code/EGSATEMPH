@@ -351,3 +351,79 @@ export async function importLocalRecordsToFirestore(
     handleFirestoreError(error, OperationType.WRITE, COLLECTION_NAME);
   }
 }
+
+export async function restoreFirestoreRecords(
+  user: User,
+  recordsToRestore: InspectionRecord[],
+  existingIds: Set<string>,
+  overwriteExisting: boolean
+): Promise<{ createdCount: number; updatedCount: number }> {
+  let createdCount = 0;
+  let updatedCount = 0;
+  const CHUNK_SIZE = 200;
+
+  for (let i = 0; i < recordsToRestore.length; i += CHUNK_SIZE) {
+    const slice = recordsToRestore.slice(i, i + CHUNK_SIZE);
+    const batch = writeBatch(db);
+    let opsInBatch = 0;
+
+    for (const r of slice) {
+      const cleanId = sanitizeId(r.id);
+      const cleanBarco = (r.barco.trim() || 'Sin asignar').slice(0, 100);
+      const cleanObs = (r.observaciones || '').trim().slice(0, 500);
+      const cleanTemp = Number(r.temperatura.toFixed(1));
+      const cleanHum = Number(r.humedad.toFixed(1));
+      const estado = computeRecordStatus(cleanTemp, r.unidadTemp, cleanHum);
+
+      if (!existingIds.has(cleanId)) {
+        const payload: Record<string, unknown> = {
+          id: cleanId,
+          fecha: r.fecha.slice(0, 10),
+          hora: r.hora.slice(0, 5),
+          barco: cleanBarco,
+          ubicacion: r.ubicacion || 'Sin asignar',
+          temperatura: cleanTemp,
+          unidadTemp: r.unidadTemp,
+          humedad: cleanHum,
+          observaciones: cleanObs,
+          estado,
+          ownerId: user.uid,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        };
+        if (r.capturadoPor?.trim()) payload.capturadoPor = r.capturadoPor.trim().slice(0, 64);
+        if (r.tipoInstrumento?.trim()) payload.tipoInstrumento = r.tipoInstrumento.trim().slice(0, 120);
+
+        batch.set(doc(db, COLLECTION_NAME, cleanId), payload);
+        existingIds.add(cleanId);
+        createdCount++;
+        opsInBatch++;
+      } else if (overwriteExisting) {
+        batch.update(doc(db, COLLECTION_NAME, cleanId), {
+          fecha: r.fecha.slice(0, 10),
+          hora: r.hora.slice(0, 5),
+          barco: cleanBarco,
+          ubicacion: r.ubicacion || 'Sin asignar',
+          temperatura: cleanTemp,
+          unidadTemp: r.unidadTemp,
+          humedad: cleanHum,
+          observaciones: cleanObs,
+          estado,
+          updatedAt: serverTimestamp(),
+        });
+        updatedCount++;
+        opsInBatch++;
+      }
+    }
+
+    if (opsInBatch > 0) {
+      try {
+        await batch.commit();
+      } catch (error) {
+        handleFirestoreError(error, OperationType.WRITE, COLLECTION_NAME);
+      }
+    }
+  }
+
+  return { createdCount, updatedCount };
+}
