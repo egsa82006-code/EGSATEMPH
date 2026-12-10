@@ -231,7 +231,8 @@ function createStorageHelpers(dataDir: string) {
       fs.mkdirSync(resolvedDataDir, { recursive: true });
     }
     if (!fs.existsSync(recordsFile)) {
-      fs.writeFileSync(recordsFile, JSON.stringify(getInitialSeedRecords(), null, 2), 'utf-8');
+      const initial = process.env.SEED_DEMO_DATA === 'true' ? getInitialSeedRecords() : [];
+      fs.writeFileSync(recordsFile, JSON.stringify(initial, null, 2), 'utf-8');
     }
   }
 
@@ -801,6 +802,12 @@ export async function createApp(options?: { dataDir?: string; attachFrontend?: b
     records[idx] = updated;
     writeRecords(records);
     res.json({ record: updated });
+  });
+
+  app.delete('/api/records', requireAdmin, (_req: Request, res: Response) => {
+    const records = readRecords();
+    writeRecords([]);
+    res.json({ clearedCount: records.length, records: [] });
   });
 
   app.delete('/api/records/:id', requireAdmin, (req: Request, res: Response) => {

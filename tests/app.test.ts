@@ -509,4 +509,27 @@ test('Backup & Restore: validates backup schema, recomputes status, and enforces
   const restoreBody = await adminRestore.json();
   assert.equal(restoreBody.createdCount, 1);
   assert.ok(restoreBody.records.some((r: InspectionRecord) => r.id === 'REG-BACKUP-001'));
+
+  // Operator cannot clear all records (403)
+  const opClear = await fetch(`${baseUrl}/api/records`, {
+    method: 'DELETE',
+    headers: { Authorization: `Bearer ${opToken}` },
+  });
+  assert.equal(opClear.status, 403);
+
+  // Admin can wipe all records cleanly
+  const adminClear = await fetch(`${baseUrl}/api/records`, {
+    method: 'DELETE',
+    headers: { Authorization: `Bearer ${adminToken}` },
+  });
+  assert.equal(adminClear.status, 200);
+  const clearBody = await adminClear.json();
+  assert.deepEqual(clearBody.records, []);
+
+  const afterClear = await fetch(`${baseUrl}/api/records`, {
+    headers: { Authorization: `Bearer ${adminToken}` },
+  });
+  assert.equal(afterClear.status, 200);
+  const afterData = await afterClear.json();
+  assert.deepEqual(afterData.records, []);
 });

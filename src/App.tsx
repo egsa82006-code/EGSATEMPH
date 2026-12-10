@@ -29,6 +29,7 @@ import {
 import {
   CreateRecordInput,
   bulkAssignFirestoreRecords,
+  clearAllFirestoreRecords,
   createFirestoreRecord,
   deleteFirestoreRecord,
   importLocalRecordsToFirestore,
@@ -287,6 +288,30 @@ export default function App() {
     if (!res.ok) {
       throw new Error('No se pudo eliminar el registro.');
     }
+  };
+
+  const handleClearAllRecords = async (): Promise<void> => {
+    setFirestoreError('');
+    if (isFirestoreActive) {
+      await clearAllFirestoreRecords(records.map((r) => r.id));
+      try {
+        await apiFetch('/api/records', { method: 'DELETE' });
+      } catch {
+        // Ignore if local server token is absent while Firestore is active
+      }
+      setLocalRecordsSnapshot([]);
+      return;
+    }
+
+    const res = await apiFetch('/api/records', {
+      method: 'DELETE',
+    });
+    if (!res.ok) {
+      const data = await res.json().catch(() => ({}));
+      throw new Error(data?.error || 'No se pudieron vaciar las mediciones.');
+    }
+    setRecords([]);
+    setLocalRecordsSnapshot([]);
   };
 
   const handleRecordSaved = (newRecord: InspectionRecord) => {
@@ -599,6 +624,7 @@ export default function App() {
                   setAdminTab('reports');
                 }}
                 onOpenBackup={() => setBackupModalOpen(true)}
+                onClearAllRecords={handleClearAllRecords}
               />
             )}
             {adminTab === 'assign' && (

@@ -312,6 +312,28 @@ export async function deleteFirestoreRecord(id: string): Promise<void> {
   }
 }
 
+export async function clearAllFirestoreRecords(recordIds: string[]): Promise<number> {
+  if (recordIds.length === 0) return 0;
+  let deletedCount = 0;
+  const CHUNK_SIZE = 200;
+
+  for (let i = 0; i < recordIds.length; i += CHUNK_SIZE) {
+    const slice = recordIds.slice(i, i + CHUNK_SIZE);
+    const batch = writeBatch(db);
+    for (const id of slice) {
+      batch.delete(doc(db, COLLECTION_NAME, id));
+    }
+    try {
+      await batch.commit();
+      deletedCount += slice.length;
+    } catch (error) {
+      handleFirestoreError(error, OperationType.DELETE, COLLECTION_NAME);
+    }
+  }
+
+  return deletedCount;
+}
+
 export async function importLocalRecordsToFirestore(
   user: User,
   localRecords: InspectionRecord[],

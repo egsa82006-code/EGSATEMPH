@@ -38,6 +38,7 @@ interface AdminDashboardViewProps {
   onOpenAssign: () => void;
   onOpenReports?: (vessel: string, dateFrom: string, dateTo: string) => void;
   onOpenBackup?: () => void;
+  onClearAllRecords?: () => Promise<void>;
 }
 
 const PAGE_SIZE = 8;
@@ -54,6 +55,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
   onOpenAssign,
   onOpenReports,
   onOpenBackup,
+  onClearAllRecords,
 }) => {
   const [vesselFilter, setVesselFilter] = useState<string>('Todos');
   const [locationFilter, setLocationFilter] = useState<'Todos' | AssignedLocation>('Todos');
@@ -66,6 +68,8 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
   const [editingRecord, setEditingRecord] = useState<InspectionRecord | null>(null);
   const [deletingRecord, setDeletingRecord] = useState<InspectionRecord | null>(null);
   const [deletingLoading, setDeletingLoading] = useState(false);
+  const [confirmClearAllOpen, setConfirmClearAllOpen] = useState(false);
+  const [clearingAllLoading, setClearingAllLoading] = useState(false);
 
   const vessels = useMemo(() => {
     return Array.from(new Set(records.map((r) => r.barco))).sort();
@@ -164,6 +168,20 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
       console.error(err);
     } finally {
       setDeletingLoading(false);
+    }
+  };
+
+  const handleConfirmClearAll = async () => {
+    if (!onClearAllRecords) return;
+    setClearingAllLoading(true);
+    try {
+      await onClearAllRecords();
+      setConfirmClearAllOpen(false);
+      setCurrentPage(1);
+    } catch (err) {
+      console.error(err);
+    } finally {
+      setClearingAllLoading(false);
     }
   };
 
@@ -464,18 +482,31 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
             </p>
           </div>
 
-          <div className="relative w-full sm:w-72">
-            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#64615A] dark:text-[#A3A199]" />
-            <input
-              type="search"
-              value={searchQuery}
-              onChange={(e) => {
-                setSearchQuery(e.target.value);
-                setCurrentPage(1);
-              }}
-              placeholder="Buscar ID, barco u observación..."
-              className="w-full rounded-lg border border-[#E5E2DC] bg-[#F6F5F2] py-2 pl-9 pr-3 text-sm text-[#1C1B18] outline-none focus:border-[#1C1B18] dark:border-[#32322E] dark:bg-[#141413] dark:text-[#F4F4F0]"
-            />
+          <div className="flex w-full flex-wrap items-center gap-2.5 sm:w-auto">
+            <div className="relative w-full sm:w-72">
+              <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#64615A] dark:text-[#A3A199]" />
+              <input
+                type="search"
+                value={searchQuery}
+                onChange={(e) => {
+                  setSearchQuery(e.target.value);
+                  setCurrentPage(1);
+                }}
+                placeholder="Buscar ID, barco u observación..."
+                className="w-full rounded-lg border border-[#E5E2DC] bg-[#F6F5F2] py-2 pl-9 pr-3 text-sm text-[#1C1B18] outline-none focus:border-[#1C1B18] dark:border-[#32322E] dark:bg-[#141413] dark:text-[#F4F4F0]"
+              />
+            </div>
+
+            {onClearAllRecords && records.length > 0 && (
+              <button
+                type="button"
+                onClick={() => setConfirmClearAllOpen(true)}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-[#E07A5F]/40 bg-[#E07A5F]/10 px-3 py-2 text-xs font-medium text-[#9C3B22] transition-colors hover:bg-[#E07A5F]/20 dark:border-[#E07A5F]/30 dark:text-[#E07A5F] dark:hover:bg-[#E07A5F]/20"
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+                <span>Vaciar Mediciones</span>
+              </button>
+            )}
           </div>
         </div>
 
@@ -491,19 +522,25 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
         ) : paginatedRecords.length === 0 ? (
           <div className="flex flex-col items-center justify-center px-6 py-12 text-center">
             <p className="text-sm font-medium text-[#1C1B18] dark:text-[#F4F4F0]">
-              No hay registros que coincidan con los filtros aplicados.
+              {records.length === 0
+                ? 'Aún no hay mediciones registradas.'
+                : 'No hay registros que coincidan con los filtros aplicados.'}
             </p>
             <p className="mt-1 text-xs text-[#64615A] dark:text-[#A3A199]">
-              Ajuste los filtros superiores o capture una nueva medición en campo.
+              {records.length === 0
+                ? 'Capture una nueva medición en campo o restaure una Copia de Seguridad para comenzar.'
+                : 'Ajuste los filtros superiores o capture una nueva medición en campo.'}
             </p>
             <div className="mt-4 flex items-center gap-3">
-              <button
-                type="button"
-                onClick={handleResetFilters}
-                className="rounded-lg border border-[#E5E2DC] bg-white px-4 py-2 text-xs font-medium text-[#1C1B18] hover:bg-[#F6F5F2] dark:border-[#32322E] dark:bg-[#20201E] dark:text-[#F4F4F0]"
-              >
-                Limpiar Filtros
-              </button>
+              {records.length > 0 && (
+                <button
+                  type="button"
+                  onClick={handleResetFilters}
+                  className="rounded-lg border border-[#E5E2DC] bg-white px-4 py-2 text-xs font-medium text-[#1C1B18] hover:bg-[#F6F5F2] dark:border-[#32322E] dark:bg-[#20201E] dark:text-[#F4F4F0]"
+                >
+                  Limpiar Filtros
+                </button>
+              )}
               <button
                 type="button"
                 onClick={onOpenCapture}
@@ -653,6 +690,21 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
         loading={deletingLoading}
         onConfirm={handleConfirmDelete}
         onCancel={() => setDeletingRecord(null)}
+      />
+
+      <ConfirmDialog
+        open={confirmClearAllOpen}
+        title="Vaciar todas las mediciones"
+        description="Esta acción eliminará permanentemente todas las mediciones registradas para dejar la plataforma limpia. Si desea conservar el historial, descargue primero una Copia de Seguridad."
+        details={[
+          `Total a eliminar: ${records.length} registro(s)`,
+          'Los registros eliminados no se podrán recuperar sin respaldo.',
+        ]}
+        confirmLabel="Sí, Vaciar Todo"
+        destructive
+        loading={clearingAllLoading}
+        onConfirm={handleConfirmClearAll}
+        onCancel={() => setConfirmClearAllOpen(false)}
       />
     </div>
   );
