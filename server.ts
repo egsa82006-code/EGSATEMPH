@@ -3,6 +3,7 @@ import crypto from 'crypto';
 import express from 'express';
 import type { NextFunction, Request, Response } from 'express';
 import fs from 'fs';
+import os from 'os';
 import path from 'path';
 import { fileURLToPath, pathToFileURL } from 'url';
 import { GoogleGenAI, Type } from '@google/genai';
@@ -53,12 +54,17 @@ interface AuthSession {
 
 const VALID_LOCATIONS: LocationPoint[] = ['Silo 1', 'Silo 2', 'Silo 3', 'Bodega 2 Soya'];
 const ALL_ALLOWED_LOCATIONS: AssignedLocation[] = [...VALID_LOCATIONS, 'Sin asignar'];
-const DEFAULT_DATA_DIR = path.resolve(__dirname, 'data');
+const IS_VERCEL = process.env.VERCEL === '1';
+const DEFAULT_DATA_DIR =
+  process.env.DATA_DIR ||
+  (IS_VERCEL ? path.join(os.tmpdir(), 'termopuerto-data') : path.resolve(__dirname, 'data'));
 const SESSION_TTL_MS = 12 * 60 * 60 * 1000;
-const SESSION_SECRET =
+const HAS_EXPLICIT_SESSION_SECRET = Boolean(
   process.env.SESSION_SECRET && process.env.SESSION_SECRET.trim().length >= 16
-    ? process.env.SESSION_SECRET.trim()
-    : crypto.randomBytes(32).toString('hex');
+);
+const SESSION_SECRET = HAS_EXPLICIT_SESSION_SECRET
+  ? process.env.SESSION_SECRET!.trim()
+  : crypto.randomBytes(32).toString('hex');
 
 const authSessionByReq = new WeakMap<Request, AuthSession>();
 
@@ -429,6 +435,9 @@ export async function createApp(options?: { dataDir?: string; attachFrontend?: b
       adminConfigured: adminState.configured,
       operatorManagedByEnv: operatorState.managedByEnv,
       adminManagedByEnv: adminState.managedByEnv,
+      ephemeralWarning:
+        IS_VERCEL &&
+        (!operatorState.managedByEnv || !adminState.managedByEnv || !HAS_EXPLICIT_SESSION_SECRET),
     });
   });
 

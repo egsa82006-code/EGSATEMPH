@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import http from 'node:http';
 import type { Server } from 'node:http';
 import {
   computeRecordStatus,
@@ -19,6 +20,7 @@ import {
 } from '../src/utils/reportPdf.ts';
 import { extractSpreadsheetId } from '../src/services/googleWorkspace.ts';
 import { createApp } from '../server.ts';
+import vercelHandler from '../api/index.ts';
 
 let server: Server;
 let baseUrl = '';
@@ -403,4 +405,39 @@ test('Reports: filters by time range/vessel/location/status, computes dashboard 
     headerSubtitle: 'Terminal Granelera Sur',
   });
   assert.ok(docWithSubtitle.output('arraybuffer').byteLength > 1000);
+});
+
+test('Vercel adapter: api/index.ts handles /api/health and /api/auth/status cleanly', async () => {
+  const vercelTmp = fs.mkdtempSync(path.join(os.tmpdir(), 'termopuerto-vercel-test-'));
+  const prevDataDir = process.env.DATA_DIR;
+  process.env.DATA_DIR = vercelTmp;
+
+  const adapterServer = http.createServer((req, res) => {
+    void vercelHandler(req, res);
+  });
+
+  try {
+    await new Promise<void>((resolve) => adapterServer.listen(0, '127.0.0.1', () => resolve()));
+    const addr = adapterServer.address();
+    assert.ok(addr && typeof addr !== 'string');
+    const adapterUrl = `http://127.0.0.1:${addr.port}`;
+
+    const health = await fetch(`${adapterUrl}/api/health`);
+    assert.equal(health.status, 200);
+    assert.deepEqual(await health.json(), { ok: true });
+
+    const status = await fetch(`${adapterUrl}/api/auth/status`);
+    assert.equal(status.status, 200);
+    const body = await status.json();
+    assert.equal(typeof body.operatorConfigured, 'boolean');
+    assert.equal(typeof body.adminConfigured, 'boolean');
+  } finally {
+    if (prevDataDir === undefined) {
+      delete process.env.DATA_DIR;
+    } else {
+      process.env.DATA_DIR = prevDataDir;
+    }
+    await new Promise<void>((resolve) => adapterServer.close(() => resolve()));
+    fs.rmSync(vercelTmp, { recursive: true, force: true });
+  }
 });

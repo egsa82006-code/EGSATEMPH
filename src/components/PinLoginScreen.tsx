@@ -19,6 +19,7 @@ interface AuthStatusResponse {
   adminConfigured: boolean;
   operatorManagedByEnv: boolean;
   adminManagedByEnv: boolean;
+  ephemeralWarning?: boolean;
 }
 
 interface PinLoginScreenProps {
@@ -270,6 +271,14 @@ export const PinLoginScreen: React.FC<PinLoginScreenProps> = ({
                 </div>
               ) : (
                 <form onSubmit={handleLoginSubmit} className="mt-6 space-y-4">
+                  {authStatus?.ephemeralWarning && (
+                    <div className="rounded-xl border border-[#D4A373]/50 bg-[#D4A373]/15 p-3.5 text-xs text-[#43403A] dark:border-[#D4A373]/30 dark:bg-[#D4A373]/10 dark:text-[#D5D2CA]">
+                      Configura <span className="font-mono font-semibold">OPERATOR_PASSCODE</span>,{' '}
+                      <span className="font-mono font-semibold">ADMIN_PASSCODE</span> y{' '}
+                      <span className="font-mono font-semibold">SESSION_SECRET</span> en las variables de entorno de Vercel para mantener contraseñas y sesiones estables entre instancias.
+                    </div>
+                  )}
+
                   {!isSelectedConfigured && (
                     <div className="rounded-xl border border-[#D4A373]/50 bg-[#D4A373]/15 p-3.5 text-xs dark:border-[#D4A373]/30 dark:bg-[#D4A373]/10">
                       <div className="flex items-center gap-2 font-semibold text-[#1C1B18] dark:text-[#F4F4F0]">

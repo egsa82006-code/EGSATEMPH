@@ -73,9 +73,25 @@ Este proyecto ya cuenta con su propio repositorio Git independiente (`main`) y `
    git push -u origin main
    ```
 
+## Despliegue en Vercel (Frontend + API Serverless)
+
+El proyecto incluye `vercel.json` y el adaptador serverless `api/index.ts` para ejecutar tanto el frontend Vite (`dist/`) como toda la API `/api/*` en Vercel:
+
+1. En **Vercel**, importa tu repositorio exclusivo de GitHub (`Add New... -> Project -> Import`).
+2. Antes o después del primer deploy, ve a **Settings → Environment Variables** y agrega:
+   - `GEMINI_API_KEY`: Tu clave de Gemini para lectura automática de instrumentos.
+   - `OPERATOR_PASSCODE`: Contraseña de acceso para el perfil **Operativo** (ej. tu clave elegida).
+   - `ADMIN_PASSCODE`: Contraseña de acceso para el perfil **Administrador**.
+   - `SESSION_SECRET`: Cadena aleatoria de al menos 16–32 caracteres para mantener sesiones válidas entre invocaciones serverless.
+3. Haz **Redeploy** si agregaste variables después del primer build.
+4. En **Firebase Console → Authentication → Settings → Authorized domains**, agrega tu dominio de Vercel (por ejemplo, `tu-proyecto.vercel.app`) para que **Conectar Firestore / Google** funcione sin error de dominio no autorizado.
+
 ## Estructura del Proyecto
 
 ```text
+├── api/
+│   └── index.ts                     # Función serverless de Vercel para rutas /api/*
+├── vercel.json                      # Configuración de build, rewrites /api/* y SPA fallback
 ├── server.ts                        # Servidor Express, API REST, auth scrypt/HMAC, OCR Gemini y Vite
 ├── firestore.rules                  # Reglas de seguridad RBAC de Firestore (base termopuerto)
 ├── firebase-blueprint.json          # Esquema de colecciones Firestore
@@ -101,5 +117,6 @@ Este proyecto ya cuenta con su propio repositorio Git independiente (`main`) y `
 │       ├── exportExcel.ts
 │       └── reportPdf.ts             # Motor de filtrado, analítica y PDF vectorial
 └── tests/
-    └── app.test.ts                  # Pruebas de dominio, auth/RBAC, reportes PDF y reglas
+    └── app.test.ts                  # Pruebas de dominio, auth/RBAC, reportes PDF y Vercel handler
 ```
+
