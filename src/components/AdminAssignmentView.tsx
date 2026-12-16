@@ -85,9 +85,17 @@ export const AdminAssignmentView: React.FC<AdminAssignmentViewProps> = ({
 
   const toggleSelectId = (id: string) => {
     setErrorMsg('');
-    setSelectedIds((prev) =>
-      prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]
-    );
+    setSelectedIds((prev) => {
+      const exists = prev.includes(id);
+      const next = exists ? prev.filter((item) => item !== id) : [...prev, id];
+      if (!exists && !ubicacion) {
+        const rec = records.find((item) => item.id === id);
+        if (rec && rec.ubicacion !== 'Sin asignar') {
+          setUbicacion(rec.ubicacion);
+        }
+      }
+      return next;
+    });
   };
 
   const allVisibleSelected =
@@ -158,8 +166,16 @@ export const AdminAssignmentView: React.FC<AdminAssignmentViewProps> = ({
   };
 
   const handleQuickAssignSingle = async (recordId: string) => {
-    if (!barco.trim() || !ubicacion) {
+    const targetRecord = records.find((item) => item.id === recordId);
+    const resolvedLocation =
+      ubicacion ||
+      (targetRecord && targetRecord.ubicacion !== 'Sin asignar' ? targetRecord.ubicacion : '');
+
+    if (!barco.trim() || !resolvedLocation) {
       setSelectedIds([recordId]);
+      if (targetRecord && targetRecord.ubicacion !== 'Sin asignar' && !ubicacion) {
+        setUbicacion(targetRecord.ubicacion);
+      }
       setErrorMsg('Complete Barco y Ubicación en el panel derecho para asignar esta medición.');
       return;
     }
@@ -170,7 +186,7 @@ export const AdminAssignmentView: React.FC<AdminAssignmentViewProps> = ({
     try {
       let updated: InspectionRecord[];
       if (onBulkAssign) {
-        updated = await onBulkAssign([recordId], barco.trim(), ubicacion, observaciones.trim());
+        updated = await onBulkAssign([recordId], barco.trim(), resolvedLocation, observaciones.trim());
       } else {
         const res = await apiFetch('/api/records/bulk-assign', {
           method: 'POST',
@@ -178,7 +194,7 @@ export const AdminAssignmentView: React.FC<AdminAssignmentViewProps> = ({
           body: JSON.stringify({
             ids: [recordId],
             barco: barco.trim(),
-            ubicacion,
+            ubicacion: resolvedLocation,
             observaciones: observaciones.trim(),
           }),
         });
@@ -190,7 +206,7 @@ export const AdminAssignmentView: React.FC<AdminAssignmentViewProps> = ({
       }
       onRecordsAssigned(updated);
       setSelectedIds((prev) => prev.filter((id) => id !== recordId));
-      setSuccessMsg(`Medición ${recordId} asignada a ${barco.trim()} · ${ubicacion}.`);
+      setSuccessMsg(`Medición ${recordId} asignada a ${barco.trim()} · ${resolvedLocation}.`);
     } catch (err: unknown) {
       setErrorMsg(err instanceof Error ? err.message : 'Error al asignar la medición.');
     } finally {

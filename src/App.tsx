@@ -3,21 +3,33 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { Suspense, lazy, useCallback, useEffect, useMemo, useState } from 'react';
 import { User } from 'firebase/auth';
 import { AlertCircle, Database, KeyRound, LogOut, Moon, Sun, UploadCloud } from 'lucide-react';
 import { InspectionRecord, LocationPoint, UserRole } from './types/inventory';
 import { PinLoginScreen } from './components/PinLoginScreen';
 import { OperatorCaptureView } from './components/OperatorCaptureView';
-import { AdminDashboardView } from './components/AdminDashboardView';
-import { AdminAssignmentView } from './components/AdminAssignmentView';
-import { GoogleWorkspacePanel } from './components/GoogleWorkspacePanel';
 import { GoogleSignInButton } from './components/GoogleSignInButton';
 import { ChangePasswordModal } from './components/ChangePasswordModal';
-import { ReportBuilderView } from './components/ReportBuilderView';
-import { BackupModal, RestoreMode } from './components/BackupModal';
+import type { RestoreMode } from './components/BackupModal';
 import { PWAInstallButton } from './components/PWAInstallButton';
 import { OfflineIndicator } from './components/OfflineIndicator';
+
+const AdminDashboardView = lazy(() =>
+  import('./components/AdminDashboardView').then((m) => ({ default: m.AdminDashboardView }))
+);
+const AdminAssignmentView = lazy(() =>
+  import('./components/AdminAssignmentView').then((m) => ({ default: m.AdminAssignmentView }))
+);
+const GoogleWorkspacePanel = lazy(() =>
+  import('./components/GoogleWorkspacePanel').then((m) => ({ default: m.GoogleWorkspacePanel }))
+);
+const ReportBuilderView = lazy(() =>
+  import('./components/ReportBuilderView').then((m) => ({ default: m.ReportBuilderView }))
+);
+const BackupModal = lazy(() =>
+  import('./components/BackupModal').then((m) => ({ default: m.BackupModal }))
+);
 import type { EditRecordPatch } from './components/EditRecordModal';
 import { apiFetch, clearAppSession, setOnUnauthorized } from './lib/appSession';
 import {
@@ -602,7 +614,14 @@ export default function App() {
             allowAssignment={false}
           />
         ) : (
-          <>
+          <Suspense
+            fallback={
+              <div className="space-y-4 py-6">
+                <div className="h-24 w-full animate-pulse rounded-xl bg-white dark:bg-[#20201E]" />
+                <div className="h-64 w-full animate-pulse rounded-xl bg-white dark:bg-[#20201E]" />
+              </div>
+            }
+          >
             {adminTab === 'dashboard' && (
               <AdminDashboardView
                 records={records}
@@ -659,7 +678,7 @@ export default function App() {
                 knownVessels={knownVessels}
               />
             )}
-          </>
+          </Suspense>
         )}
       </main>
 
@@ -671,14 +690,16 @@ export default function App() {
         onClose={() => setPasswordModalOpen(false)}
       />
 
-      {role === 'admin' && (
-        <BackupModal
-          open={backupModalOpen}
-          records={records}
-          isFirestoreActive={isFirestoreActive}
-          onClose={() => setBackupModalOpen(false)}
-          onRestoreRecords={handleRestoreRecords}
-        />
+      {role === 'admin' && backupModalOpen && (
+        <Suspense fallback={null}>
+          <BackupModal
+            open={backupModalOpen}
+            records={records}
+            isFirestoreActive={isFirestoreActive}
+            onClose={() => setBackupModalOpen(false)}
+            onRestoreRecords={handleRestoreRecords}
+          />
+        </Suspense>
       )}
 
       <OfflineIndicator />

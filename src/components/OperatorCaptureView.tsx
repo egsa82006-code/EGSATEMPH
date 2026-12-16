@@ -53,6 +53,7 @@ export const OperatorCaptureView: React.FC<OperatorCaptureViewProps> = ({
   const cameraInputRef = useRef<HTMLInputElement | null>(null);
 
   const [previewUrl, setPreviewUrl] = useState<string>('');
+  const [lastCompressed, setLastCompressed] = useState<{ base64: string; mimeType: string } | null>(null);
   const [analyzing, setAnalyzing] = useState(false);
   const [analysisInfo, setAnalysisInfo] = useState<ImageAnalysisResult | null>(null);
   const [analysisError, setAnalysisError] = useState<string>('');
@@ -81,7 +82,7 @@ export const OperatorCaptureView: React.FC<OperatorCaptureViewProps> = ({
       const objectUrl = URL.createObjectURL(blob);
       img.onload = () => {
         try {
-          const maxDim = 1280;
+          const maxDim = 800;
           let { width, height } = img;
           if (width > maxDim || height > maxDim) {
             if (width >= height) {
@@ -102,7 +103,7 @@ export const OperatorCaptureView: React.FC<OperatorCaptureViewProps> = ({
           }
           ctx.drawImage(img, 0, 0, width, height);
 
-          const compressedDataUrl = canvas.toDataURL('image/jpeg', 0.84);
+          const compressedDataUrl = canvas.toDataURL('image/jpeg', 0.72);
           const base64Part = compressedDataUrl.split(',')[1] || '';
           URL.revokeObjectURL(objectUrl);
           resolve({
@@ -126,10 +127,14 @@ export const OperatorCaptureView: React.FC<OperatorCaptureViewProps> = ({
   const analyzeBase64Image = async (base64Data: string, mimeType: string) => {
     setAnalyzing(true);
     setAnalysisError('');
+    setLastCompressed({ base64: base64Data, mimeType });
+    const controller = new AbortController();
+    const timeoutId = window.setTimeout(() => controller.abort(), 16000);
     try {
       const res = await apiFetch('/api/analyze-image', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
+        signal: controller.signal,
         body: JSON.stringify({
           imageBase64: base64Data,
           mimeType,
@@ -143,6 +148,8 @@ export const OperatorCaptureView: React.FC<OperatorCaptureViewProps> = ({
         throw new Error(
           res.status === 413
             ? 'La imagen supera el límite permitido por la red. Intente con una foto más liviana.'
+            : res.status === 504
+            ? 'El servidor tardó demasiado en responder (HTTP 504).'
             : `El servidor devolvió una respuesta no válida (HTTP ${res.status}).`
         );
       }
@@ -173,9 +180,14 @@ export const OperatorCaptureView: React.FC<OperatorCaptureViewProps> = ({
           : getLocalTimeString()
       );
     } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : 'No se pudo extraer la lectura automáticamente.';
-      setAnalysisError(msg);
+      if (err instanceof DOMException && err.name === 'AbortError') {
+        setAnalysisError('La lectura automática excedió el tiempo de espera.');
+      } else {
+        const msg = err instanceof Error ? err.message : 'No se pudo extraer la lectura automáticamente.';
+        setAnalysisError(msg);
+      }
     } finally {
+      window.clearTimeout(timeoutId);
       setAnalyzing(false);
     }
   };
@@ -218,6 +230,7 @@ export const OperatorCaptureView: React.FC<OperatorCaptureViewProps> = ({
 
   const handleResetForm = () => {
     setPreviewUrl('');
+    setLastCompressed(null);
     setAnalysisInfo(null);
     setAnalysisError('');
     setTemperatura('');
@@ -261,7 +274,7 @@ export const OperatorCaptureView: React.FC<OperatorCaptureViewProps> = ({
         fecha,
         hora,
         barco: allowAssignment && barco.trim() ? barco.trim() : 'Sin asignar',
-        ubicacion: allowAssignment && ubicacion ? ubicacion : 'Sin asignar',
+        ubicacion: ubicacion || 'Sin asignar',
         temperatura: parsedTemp,
         unidadTemp,
         humedad: parsedHum,
@@ -304,10 +317,10 @@ export const OperatorCaptureView: React.FC<OperatorCaptureViewProps> = ({
           <h1 className="font-display text-2xl font-semibold tracking-tight text-[#1C1B18] dark:text-[#F4F4F0]">
             Captura de Medición en Campo
           </h1>
-          <p className="mt-1 text-sm text-[#64615A] dark:text-[#A3A199]">
+        <p className="mt-1 text-sm text-[#64615A] dark:text-[#A3A199]">
             {allowAssignment
               ? 'Fotografíe el instrumento para extraer temperatura y humedad automáticamente y asigne opcionalmente el barco y ubicación.'
-              : 'Fotografíe el instrumento para extraer temperatura y humedad automáticamente. El administrador asignará la embarcación y ubicación.'}
+              : 'Fotografíe el instrumento para extraer temperatura y humedad automáticamente e indique opcionalmente el silo o bodega para el administrador.'}
           </p>
         </div>
         <div className="font-mono text-xs text-[#64615A] dark:text-[#A3A199]">
@@ -331,7 +344,9 @@ export const OperatorCaptureView: React.FC<OperatorCaptureViewProps> = ({
                 {lastSaved.temperatura}
                 {lastSaved.unidadTemp} · {lastSaved.humedad}% HR · {lastSaved.fecha} {lastSaved.hora} ·{' '}
                 {lastSaved.barco === 'Sin asignar'
-                  ? 'Pendiente de asignación por Administrador'
+                  ? lastSaved.ubicacion !== 'Sin asignar'
+                    ? `${lastSaved.ubicacion} · Pendiente de asignar barco`
+                    : 'Pendiente de asignación por Administrador'
                   : `${lastSaved.barco} (${lastSaved.ubicacion})`}
               </p>
             </div>
@@ -463,11 +478,23 @@ export const OperatorCaptureView: React.FC<OperatorCaptureViewProps> = ({
 
             {analysisError && (
               <div
-                className="mt-3 flex items-start gap-2 rounded-lg border border-[#E07A5F]/40 bg-[#E07A5F]/10 p-3 text-xs text-[#7C2B17] dark:text-[#F09D87]"
+                className="mt-3 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[#E07A5F]/40 bg-[#E07A5F]/10 p-3 text-xs text-[#7C2B17] dark:text-[#F09D87]"
                 role="alert"
               >
-                <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
-                <span>{analysisError} Puede ingresar o corregir los valores manualmente abajo.</span>
+                <div className="flex items-start gap-2">
+                  <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+                  <span>{analysisError} Puede ingresar o corregir los valores manualmente abajo.</span>
+                </div>
+                {lastCompressed && !analyzing && (
+                  <button
+                    type="button"
+                    onClick={() => analyzeBase64Image(lastCompressed.base64, lastCompressed.mimeType)}
+                    className="inline-flex items-center gap-1 rounded-md border border-[#E07A5F]/50 bg-white px-2.5 py-1 font-semibold text-[#7C2B17] transition-colors hover:bg-[#FAF9F6] dark:bg-[#20201E] dark:text-[#F09D87]"
+                  >
+                    <RefreshCw className="h-3 w-3" />
+                    <span>Reintentar OCR</span>
+                  </button>
+                )}
               </div>
             )}
           </section>
@@ -596,9 +623,9 @@ export const OperatorCaptureView: React.FC<OperatorCaptureViewProps> = ({
           </section>
         </div>
 
-        {/* Right Column: Confirmation (and optional assignment for Admin) */}
+        {/* Right Column: Silo/Location + Confirmation */}
         <div className="space-y-6 lg:col-span-5">
-          {allowAssignment && (
+          {allowAssignment ? (
             <section className="rounded-xl border border-[#E5E2DC] bg-white p-6 dark:border-[#32322E] dark:bg-[#20201E]">
               <h2 className="font-display text-base font-semibold text-[#1C1B18] dark:text-[#F4F4F0]">
                 03. Asignación Operativa (Opcional)
@@ -686,13 +713,51 @@ export const OperatorCaptureView: React.FC<OperatorCaptureViewProps> = ({
                 </div>
               </div>
             </section>
+          ) : (
+            <section className="rounded-xl border border-[#E5E2DC] bg-white p-6 dark:border-[#32322E] dark:bg-[#20201E]">
+              <h2 className="font-display text-base font-semibold text-[#1C1B18] dark:text-[#F4F4F0]">
+                03. Silo o Bodega de la Medición
+              </h2>
+              <p className="mt-0.5 text-xs text-[#64615A] dark:text-[#A3A199]">
+                Seleccione de qué silo o bodega proviene la lectura que enviará al administrador
+              </p>
+
+              <div className="mt-4 grid grid-cols-2 gap-2.5">
+                {LOCATION_POINTS.map((point) => {
+                  const active = ubicacion === point;
+                  return (
+                    <button
+                      key={point}
+                      type="button"
+                      onClick={() => setUbicacion(active ? '' : point)}
+                      className={`rounded-lg border px-3 py-2.5 text-sm font-medium transition-colors ${
+                        active
+                          ? 'border-[#1C1B18] bg-[#1C1B18] text-[#F6F5F2] dark:border-[#F4F4F0] dark:bg-[#F4F4F0] dark:text-[#141413]'
+                          : 'border-[#E5E2DC] bg-[#F6F5F2] text-[#1C1B18] hover:bg-[#EAE7DF] dark:border-[#32322E] dark:bg-[#141413] dark:text-[#F4F4F0] dark:hover:bg-[#2A2A27]'
+                      }`}
+                    >
+                      {point}
+                    </button>
+                  );
+                })}
+              </div>
+              {ubicacion && (
+                <button
+                  type="button"
+                  onClick={() => setUbicacion('')}
+                  className="mt-2.5 text-xs font-medium text-[#64615A] underline underline-offset-2 hover:text-[#1C1B18] dark:text-[#A3A199] dark:hover:text-[#F4F4F0]"
+                >
+                  Dejar sin asignar ubicación
+                </button>
+              )}
+            </section>
           )}
 
           {/* Resumen de Confirmación */}
           <section className="rounded-xl border border-[#E5E2DC] bg-white p-6 dark:border-[#32322E] dark:bg-[#20201E]">
             <div className="flex items-center justify-between gap-2">
               <h2 className="font-display text-base font-semibold text-[#1C1B18] dark:text-[#F4F4F0]">
-                {allowAssignment ? '04. Resumen de Confirmación' : '03. Resumen de Confirmación'}
+                04. Resumen de Confirmación
               </h2>
               {previewStatus && <StatusLabel status={previewStatus} />}
             </div>
@@ -716,29 +781,18 @@ export const OperatorCaptureView: React.FC<OperatorCaptureViewProps> = ({
                   {fecha} · {hora}
                 </dd>
               </div>
-              {allowAssignment ? (
-                <>
-                  <div className="flex items-center justify-between py-2.5">
-                    <dt className="text-[#64615A] dark:text-[#A3A199]">Barco</dt>
-                    <dd className="font-medium text-[#1C1B18] dark:text-[#F4F4F0]">
-                      {barco.trim() || 'Por asignar'}
-                    </dd>
-                  </div>
-                  <div className="flex items-center justify-between py-2.5">
-                    <dt className="text-[#64615A] dark:text-[#A3A199]">Ubicación</dt>
-                    <dd className="font-medium text-[#1C1B18] dark:text-[#F4F4F0]">
-                      {ubicacion || 'Por asignar'}
-                    </dd>
-                  </div>
-                </>
-              ) : (
-                <div className="flex items-center justify-between py-2.5">
-                  <dt className="text-[#64615A] dark:text-[#A3A199]">Asignación de Barco</dt>
-                  <dd className="text-xs font-medium text-[#64615A] dark:text-[#A3A199]">
-                    A cargo de Administración
-                  </dd>
-                </div>
-              )}
+              <div className="flex items-center justify-between py-2.5">
+                <dt className="text-[#64615A] dark:text-[#A3A199]">Barco</dt>
+                <dd className={allowAssignment ? 'font-medium text-[#1C1B18] dark:text-[#F4F4F0]' : 'text-xs font-medium text-[#64615A] dark:text-[#A3A199]'}>
+                  {allowAssignment ? barco.trim() || 'Por asignar' : 'A cargo de Administración'}
+                </dd>
+              </div>
+              <div className="flex items-center justify-between py-2.5">
+                <dt className="text-[#64615A] dark:text-[#A3A199]">Silo / Ubicación</dt>
+                <dd className="font-medium text-[#1C1B18] dark:text-[#F4F4F0]">
+                  {ubicacion || 'Por asignar'}
+                </dd>
+              </div>
             </dl>
 
             {saveError && (

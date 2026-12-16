@@ -6,7 +6,7 @@ import fs from 'fs';
 import os from 'os';
 import path from 'path';
 import { fileURLToPath, pathToFileURL } from 'url';
-import { GoogleGenAI, Type } from '@google/genai';
+import { GoogleGenAI } from '@google/genai';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -225,6 +225,8 @@ function createStorageHelpers(dataDir: string) {
   const resolvedDataDir = path.resolve(dataDir);
   const recordsFile = path.join(resolvedDataDir, 'records.json');
   const authFile = path.join(resolvedDataDir, 'auth-credentials.json');
+  let cachedRecords: InspectionRecord[] | null = null;
+  let cachedCreds: CredentialsStore | null = null;
 
   function ensureStorage(): void {
     if (!fs.existsSync(resolvedDataDir)) {
@@ -233,32 +235,39 @@ function createStorageHelpers(dataDir: string) {
     if (!fs.existsSync(recordsFile)) {
       const initial = process.env.SEED_DEMO_DATA === 'true' ? getInitialSeedRecords() : [];
       fs.writeFileSync(recordsFile, JSON.stringify(initial, null, 2), 'utf-8');
+      cachedRecords = initial;
     }
   }
 
   function readRecords(): InspectionRecord[] {
+    if (cachedRecords) return cachedRecords.slice();
     ensureStorage();
     try {
       const raw = fs.readFileSync(recordsFile, 'utf-8');
       const parsed = JSON.parse(raw);
-      return Array.isArray(parsed) ? parsed : [];
+      cachedRecords = Array.isArray(parsed) ? parsed : [];
+      return cachedRecords.slice();
     } catch {
+      cachedRecords = [];
       return [];
     }
   }
 
   function writeRecords(records: InspectionRecord[]): void {
     ensureStorage();
+    cachedRecords = records.slice();
     fs.writeFileSync(recordsFile, JSON.stringify(records, null, 2), 'utf-8');
   }
 
   function readCredentials(): CredentialsStore {
+    if (cachedCreds) return { ...cachedCreds };
     ensureStorage();
     if (!fs.existsSync(authFile)) return {};
     try {
       const raw = fs.readFileSync(authFile, 'utf-8');
       const parsed = JSON.parse(raw);
-      return parsed && typeof parsed === 'object' ? (parsed as CredentialsStore) : {};
+      cachedCreds = parsed && typeof parsed === 'object' ? (parsed as CredentialsStore) : {};
+      return { ...cachedCreds };
     } catch {
       return {};
     }
@@ -266,6 +275,7 @@ function createStorageHelpers(dataDir: string) {
 
   function writeCredentials(store: CredentialsStore): void {
     ensureStorage();
+    cachedCreds = { ...store };
     fs.writeFileSync(authFile, JSON.stringify(store, null, 2), { encoding: 'utf-8', mode: 0o600 });
   }
 
@@ -657,10 +667,9 @@ export async function createApp(options?: { dataDir?: string; attachFrontend?: b
         ? barco.trim()
         : 'Sin asignar';
 
-    const cleanUbicacion: AssignedLocation =
-      session.role === 'admin' && ALL_ALLOWED_LOCATIONS.includes(ubicacion)
-        ? ubicacion
-        : 'Sin asignar';
+    const cleanUbicacion: AssignedLocation = ALL_ALLOWED_LOCATIONS.includes(ubicacion)
+      ? ubicacion
+      : 'Sin asignar';
 
     const tempNum = Number(temperatura);
     const humNum = Number(humedad);
@@ -954,100 +963,112 @@ export async function createApp(options?: { dataDir?: string; attachFrontend?: b
     }
 
     try {
-      const promptParts = [
-        {
-          inlineData: {
-            mimeType: cleanMime,
-            data: imageBase64,
-          },
-        },
-        {
-          text:
-            'Analiza esta fotografía de un instrumento de medición ambiental o de granos (termohigrómetro digital LCD, medidor de humedad de granos como TwistGrain Pro, dial analógico, sensor de silo/bodega o bitácora manuscrita). ' +
-            'Extrae con máxima precisión OCR: ' +
-            '1) Temperatura numérica y su unidad exacta ("°C" o "°F"). Si la unidad no es explícita pero el rango es típico ambiental en °C (0-50), usa "°C". ' +
-            '2) Humedad Relativa o Humedad de Grano en porcentaje (% o %RH). ' +
-            '3) Fecha (formato YYYY-MM-DD) y hora (formato HH:mm) SOLO si aparecen visibles en la pantalla o documento; de lo contrario devuelve cadenas vacías "". ' +
-            '4) Tipo de instrumento detectado, nivel de confianza ("Alta", "Media" o "Baja") y una breve nota técnica de lectura en español.',
-        },
-      ];
+      const promptText =
+        'Lee la temperatura numérica, su unidad ("°C" o "°F"), la humedad (% o %RH), y fecha/hora solo si son visibles en esta imagen de termohigrómetro o medidor de granos. Si el rango ambiental está entre 0-50 sin unidad explícita, usa "°C".';
 
-      const requestConfig = {
-        systemInstruction:
-          'Eres un especialista en metrología industrial y lectura OCR de termohigrómetros y medidores de humedad de granos en terminales portuarias y silos. Nunca inventes lecturas que no estén presentes en la imagen; si un dato no es legible devuelve null para números o "" para texto.',
-        responseMimeType: 'application/json',
-        responseSchema: {
-          type: Type.OBJECT,
+      const responseFormat = {
+        type: 'text' as const,
+        mime_type: 'application/json',
+        schema: {
+          type: 'object',
           properties: {
             temperatura: {
-              type: Type.NUMBER,
+              type: 'number',
               description: 'Valor numérico de la temperatura leída en el instrumento.',
             },
             unidadTemp: {
-              type: Type.STRING,
+              type: 'string',
               description: 'Unidad de temperatura detectada: "°C" o "°F".',
             },
             humedad: {
-              type: Type.NUMBER,
+              type: 'number',
               description: 'Valor numérico de humedad (% o %RH).',
             },
             fechaDetectada: {
-              type: Type.STRING,
+              type: 'string',
               description: 'Fecha en formato YYYY-MM-DD si aparece en la imagen, o "".',
             },
             horaDetectada: {
-              type: Type.STRING,
+              type: 'string',
               description: 'Hora en formato HH:mm si aparece en la imagen, o "".',
             },
             tipoInstrumento: {
-              type: Type.STRING,
+              type: 'string',
               description: 'Tipo de instrumento o bitácora observada.',
             },
             confianza: {
-              type: Type.STRING,
+              type: 'string',
               description: 'Nivel de confianza de la lectura OCR: Alta, Media o Baja.',
             },
             notasLectura: {
-              type: Type.STRING,
+              type: 'string',
               description: 'Breve descripción de los dígitos o escala leída en la imagen.',
             },
           },
         },
       };
 
-      const candidateModels = [
-        'gemini-4-hydrogen',
-        'gemini-3.1-flash-lite',
-        'gemini-4-hydrogen',
-        'gemini-3.1-flash-lite',
-      ];
-      let response = null;
+      const totalBudgetMs = IS_VERCEL ? 8500 : 20000;
+      const deadline = Date.now() + totalBudgetMs;
+
+      const callModelWithTimeout = async (
+        model: 'gemini-3.5-flash-lite' | 'gemini-4-hydrogen',
+        timeoutMs: number
+      ) => {
+        const generationConfig =
+          model === 'gemini-4-hydrogen' ? { thinking_level: 'low' as const } : undefined;
+        let timerId: ReturnType<typeof setTimeout> | undefined;
+        try {
+          const interactionPromise = ai.interactions.create({
+            model,
+            input: [
+              {
+                type: 'image',
+                mime_type: cleanMime,
+                data: imageBase64,
+              },
+              {
+                type: 'text',
+                text: promptText,
+              },
+            ],
+            system_instruction:
+              'Eres un especialista en metrología industrial y lectura OCR de termohigrómetros y medidores de humedad de granos en terminales portuarias y silos. Nunca inventes lecturas que no estén presentes en la imagen; si un dato no es legible devuelve null para números o "" para texto.',
+            ...(generationConfig ? { generation_config: generationConfig } : {}),
+            response_format: responseFormat,
+            store: false,
+          });
+          const timeoutPromise = new Promise<never>((_, reject) => {
+            timerId = setTimeout(() => reject(new Error('OCR_TIMEOUT')), timeoutMs);
+          });
+          return await Promise.race([interactionPromise, timeoutPromise]);
+        } finally {
+          if (timerId) clearTimeout(timerId);
+        }
+      };
+
+      let interaction = null;
       let lastErr: unknown = null;
 
-      for (let attempt = 0; attempt < candidateModels.length; attempt++) {
-        try {
-          response = await ai.models.generateContent({
-            model: candidateModels[attempt],
-            contents: { parts: promptParts },
-            config: requestConfig,
-          });
-          break;
-        } catch (err: unknown) {
-          lastErr = err;
-          const msg = err instanceof Error ? err.message : String(err);
-          const isTransient = msg.includes('503') || msg.includes('UNAVAILABLE') || msg.includes('429');
-          if (!isTransient || attempt === candidateModels.length - 1) {
-            throw err;
+      try {
+        interaction = await callModelWithTimeout('gemini-3.5-flash-lite', Math.min(6000, totalBudgetMs));
+      } catch (err: unknown) {
+        lastErr = err;
+        const remainingMs = deadline - Date.now();
+        if (remainingMs >= 2500) {
+          try {
+            interaction = await callModelWithTimeout('gemini-4-hydrogen', remainingMs - 200);
+          } catch (fallbackErr: unknown) {
+            lastErr = fallbackErr;
           }
-          await new Promise((resolve) => setTimeout(resolve, 800 * (attempt + 1)));
         }
       }
 
-      if (!response) {
+      if (!interaction) {
         throw lastErr ?? new Error('Sin respuesta del servicio de análisis.');
       }
 
-      const rawText = (response.text ?? '{}').trim();
+      const rawText = (interaction.output_text ?? '{}').trim();
       const parsed = JSON.parse(rawText);
 
       const unidad: TempUnit = parsed.unidadTemp === '°F' || parsed.unidadTemp === 'F' ? '°F' : '°C';
@@ -1070,6 +1091,12 @@ export async function createApp(options?: { dataDir?: string; attachFrontend?: b
       });
     } catch (error: unknown) {
       const errMsg = error instanceof Error ? error.message : 'Error inesperado al analizar la imagen con Gemini.';
+      if (errMsg === 'OCR_TIMEOUT') {
+        res.status(504).json({
+          error: 'La lectura automática superó el tiempo máximo de respuesta. Puede reintentar o ingresar los datos manualmente.',
+        });
+        return;
+      }
       console.error('Gemini image analysis error:', error);
       res.status(502).json({
         error: `No se pudo procesar la lectura automática de la imagen: ${errMsg}`,

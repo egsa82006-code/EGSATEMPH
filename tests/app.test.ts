@@ -227,9 +227,9 @@ test('API Auth & RBAC: blocks unauthenticated requests, locks first-run claim, a
   assert.equal(createRes.status, 201);
   const createdData = await createRes.json();
   const createdId = createdData.record.id;
-  // Server enforces Sin asignar for operator captures even if spoofed in request body
+  // Server enforces Sin asignar for barco while allowing operator to choose a valid Silo/ubicacion
   assert.equal(createdData.record.barco, 'Sin asignar');
-  assert.equal(createdData.record.ubicacion, 'Sin asignar');
+  assert.equal(createdData.record.ubicacion, 'Silo 1');
   assert.equal(createdData.record.estado, 'Advertencia');
 
   const assignRes = await fetch(`${baseUrl}/api/records/bulk-assign`, {
