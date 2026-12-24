@@ -10,11 +10,15 @@ import {
   RotateCcw,
   Printer,
   HardDrive,
+  Undo2,
+  CheckCircle2,
 } from 'lucide-react';
 import {
   AssignedLocation,
   InspectionRecord,
   LOCATION_POINTS,
+  isRecordAssigned,
+  isRecordReturned,
   isRecordUnassigned,
   toCelsius,
 } from '../types/inventory';
@@ -22,6 +26,7 @@ import { LocationLabel, StatusLabel } from './StatusIndicator';
 import { AdminCharts } from './AdminCharts';
 import { EditRecordModal, EditRecordPatch } from './EditRecordModal';
 import { ConfirmDialog } from './ConfirmDialog';
+import { ReturnAssignmentModal } from './ReturnAssignmentModal';
 import { downloadCsvFile, downloadExcelWorkbook } from '../utils/exportExcel';
 import { isEmbeddedIframe } from '../utils/backup';
 import { apiFetch } from '../lib/appSession';
@@ -31,11 +36,14 @@ interface AdminDashboardViewProps {
   loading: boolean;
   onRecordUpdated: (updated: InspectionRecord) => void;
   onRecordDeleted: (deletedId: string) => void;
+  onRecordsReturned?: (updatedRecords: InspectionRecord[]) => void;
   onSaveEdit?: (id: string, patch: EditRecordPatch) => Promise<InspectionRecord>;
   onDeleteRecord?: (id: string) => Promise<void>;
+  onReturnAssignments?: (ids: string[], motivo: string) => Promise<InspectionRecord[]>;
   onOpenWorkspace: () => void;
   onOpenCapture: () => void;
   onOpenAssign: () => void;
+  onOpenReturnedQueue?: () => void;
   onOpenReports?: (vessel: string, dateFrom: string, dateTo: string) => void;
   onOpenBackup?: () => void;
   onClearAllRecords?: () => Promise<void>;
@@ -48,11 +56,14 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
   loading,
   onRecordUpdated,
   onRecordDeleted,
+  onRecordsReturned,
   onSaveEdit,
   onDeleteRecord,
+  onReturnAssignments,
   onOpenWorkspace,
   onOpenCapture,
   onOpenAssign,
+  onOpenReturnedQueue,
   onOpenReports,
   onOpenBackup,
   onClearAllRecords,
@@ -68,6 +79,9 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
   const [editingRecord, setEditingRecord] = useState<InspectionRecord | null>(null);
   const [deletingRecord, setDeletingRecord] = useState<InspectionRecord | null>(null);
   const [deletingLoading, setDeletingLoading] = useState(false);
+  const [returningRecord, setReturningRecord] = useState<InspectionRecord | null>(null);
+  const [returningLoading, setReturningLoading] = useState(false);
+  const [returnSuccess, setReturnSuccess] = useState<string>('');
   const [confirmClearAllOpen, setConfirmClearAllOpen] = useState(false);
   const [clearingAllLoading, setClearingAllLoading] = useState(false);
 
@@ -76,7 +90,11 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
   }, [records]);
 
   const pendingAssignCount = useMemo(() => {
-    return records.filter((r) => isRecordUnassigned(r)).length;
+    return records.filter((r) => isRecordUnassigned(r) && !isRecordReturned(r)).length;
+  }, [records]);
+
+  const returnedAssignCount = useMemo(() => {
+    return records.filter((r) => isRecordReturned(r)).length;
   }, [records]);
 
   const filteredRecords = useMemo(() => {
@@ -185,6 +203,24 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
     }
   };
 
+  const handleConfirmReturnSingle = async (motivo: string) => {
+    if (!returningRecord || !onReturnAssignments) return;
+    setReturningLoading(true);
+    setReturnSuccess('');
+    try {
+      const updated = await onReturnAssignments([returningRecord.id], motivo);
+      onRecordsReturned?.(updated);
+      setReturnSuccess(
+        `Se regresó ${returningRecord.id} a la pestaña "Devueltas" en Asignar Mediciones.`
+      );
+      setReturningRecord(null);
+    } catch (err) {
+      console.error(err);
+    } finally {
+      setReturningLoading(false);
+    }
+  };
+
   return (
     <div className="space-y-6">
       {/* Header + Export CTA */}
@@ -280,24 +316,71 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
         </div>
       )}
 
-      {/* Pending Assignment Callout Banner */}
-      {pendingAssignCount > 0 && (
+      {/* Pending & Returned Assignment Callout Banner */}
+      {(pendingAssignCount > 0 || returnedAssignCount > 0) && (
         <div className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-[#D4A373]/50 bg-[#D4A373]/15 px-5 py-4 text-sm dark:border-[#D4A373]/30 dark:bg-[#D4A373]/10">
           <div>
             <p className="font-semibold text-[#1C1B18] dark:text-[#F4F4F0]">
-              {pendingAssignCount} medición(es) capturada(s) pendiente(s) de asignar a barco y silo
+              {pendingAssignCount > 0
+                ? `${pendingAssignCount} medición(es) capturada(s) pendiente(s) de asignar a barco y silo`
+                : `${returnedAssignCount} medición(es) en regreso de asignación por corregir`}
+              {pendingAssignCount > 0 && returnedAssignCount > 0
+                ? ` · ${returnedAssignCount} devuelta(s)`
+                : ''}
             </p>
             <p className="mt-0.5 text-xs text-[#64615A] dark:text-[#A3A199]">
               Revise el listado de mediciones realizadas para vincular cada lectura con su embarcación.
             </p>
           </div>
-          <button
-            type="button"
-            onClick={onOpenAssign}
-            className="shrink-0 rounded-lg bg-[#1C1B18] px-4 py-2 text-xs font-medium text-[#F6F5F2] transition-colors hover:bg-[#33312C] dark:bg-[#F4F4F0] dark:text-[#141413] dark:hover:bg-[#E0DFDA]"
-          >
-            Asignar Mediciones
-          </button>
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            {returnedAssignCount > 0 && onOpenReturnedQueue && (
+              <button
+                type="button"
+                onClick={onOpenReturnedQueue}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-[#D4A373]/60 bg-white px-3.5 py-2 text-xs font-medium text-[#7A4E21] transition-colors hover:bg-[#FAF9F6] dark:bg-[#20201E] dark:text-[#D4A373]"
+              >
+                <Undo2 className="h-3.5 w-3.5" />
+                <span>Ver Devueltas ({returnedAssignCount})</span>
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={onOpenAssign}
+              className="rounded-lg bg-[#1C1B18] px-4 py-2 text-xs font-medium text-[#F6F5F2] transition-colors hover:bg-[#33312C] dark:bg-[#F4F4F0] dark:text-[#141413] dark:hover:bg-[#E0DFDA]"
+            >
+              Asignar Mediciones
+            </button>
+          </div>
+        </div>
+      )}
+
+      {returnSuccess && (
+        <div
+          role="status"
+          className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#9CB380]/50 bg-[#9CB380]/15 px-5 py-3 text-xs text-[#2E4618] dark:border-[#9CB380]/30 dark:bg-[#9CB380]/10 dark:text-[#B8CE9C]"
+        >
+          <div className="flex items-center gap-2">
+            <CheckCircle2 className="h-4 w-4 shrink-0" />
+            <span className="font-medium">{returnSuccess}</span>
+          </div>
+          <div className="flex items-center gap-3">
+            {onOpenReturnedQueue && (
+              <button
+                type="button"
+                onClick={onOpenReturnedQueue}
+                className="font-semibold underline underline-offset-2"
+              >
+                Ir a Devueltas
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => setReturnSuccess('')}
+              className="hover:underline"
+            >
+              Cerrar
+            </button>
+          </div>
         </div>
       )}
 
@@ -556,77 +639,96 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
               <table className="w-full border-collapse text-left text-sm">
                 <thead>
                   <tr className="border-b border-[#E5E2DC] bg-[#FAF9F6] text-xs font-medium text-[#64615A] dark:border-[#32322E] dark:bg-[#191917] dark:text-[#A3A199]">
-                    <th className="px-4 py-3 whitespace-nowrap">ID_Registro</th>
-                    <th className="px-4 py-3 whitespace-nowrap">Fecha</th>
-                    <th className="px-4 py-3 whitespace-nowrap">Hora</th>
-                    <th className="px-4 py-3 whitespace-nowrap">Barco</th>
-                    <th className="px-4 py-3 whitespace-nowrap">Ubicación (Silo/Bodega)</th>
-                    <th className="px-4 py-3 text-right whitespace-nowrap">Temperatura</th>
-                    <th className="px-4 py-3 text-center whitespace-nowrap">Unidad_Temp</th>
-                    <th className="px-4 py-3 text-right whitespace-nowrap">Humedad_%</th>
-                    <th className="px-4 py-3">Observaciones</th>
-                    <th className="px-4 py-3 whitespace-nowrap">Estado</th>
-                    <th className="px-4 py-3 text-right whitespace-nowrap">Acciones</th>
+                    <th className="px-3 py-3 whitespace-nowrap">ID_Registro</th>
+                    <th className="px-2.5 py-3 whitespace-nowrap">Fecha</th>
+                    <th className="px-2.5 py-3 whitespace-nowrap">Hora</th>
+                    <th className="px-3 py-3 whitespace-nowrap">Barco</th>
+                    <th className="px-3 py-3 whitespace-nowrap">Ubicación</th>
+                    <th className="px-2.5 py-3 text-right whitespace-nowrap">Temp</th>
+                    <th className="px-2.5 py-3 text-right whitespace-nowrap">Humedad</th>
+                    <th className="px-3 py-3">Observaciones</th>
+                    <th className="px-2.5 py-3 whitespace-nowrap">Estado</th>
+                    <th className="px-3 py-3 text-right whitespace-nowrap">Acciones</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[#E5E2DC] dark:divide-[#32322E]">
-                  {paginatedRecords.map((r) => (
-                    <tr
-                      key={r.id}
-                      className="transition-colors hover:bg-[#FAF9F6] dark:hover:bg-[#252522]"
-                    >
-                      <td className="px-4 py-3 font-mono text-xs font-medium whitespace-nowrap text-[#1C1B18] dark:text-[#F4F4F0]">
-                        {r.id}
-                      </td>
-                      <td className="px-4 py-3 font-mono text-xs whitespace-nowrap text-[#64615A] dark:text-[#A3A199]">
-                        {r.fecha}
-                      </td>
-                      <td className="px-4 py-3 font-mono text-xs whitespace-nowrap text-[#64615A] dark:text-[#A3A199]">
-                        {r.hora}
-                      </td>
-                      <td className="px-4 py-3 font-medium whitespace-nowrap text-[#1C1B18] dark:text-[#F4F4F0]">
-                        {r.barco}
-                      </td>
-                      <td className="px-4 py-3 whitespace-nowrap">
-                        <LocationLabel location={r.ubicacion} />
-                      </td>
-                      <td className="px-4 py-3 text-right font-mono font-medium whitespace-nowrap text-[#1C1B18] dark:text-[#F4F4F0]">
-                        {r.temperatura.toFixed(1)}
-                      </td>
-                      <td className="px-4 py-3 text-center font-mono text-xs whitespace-nowrap text-[#64615A] dark:text-[#A3A199]">
-                        {r.unidadTemp}
-                      </td>
-                      <td className="px-4 py-3 text-right font-mono font-medium whitespace-nowrap text-[#1C1B18] dark:text-[#F4F4F0]">
-                        {r.humedad.toFixed(1)}%
-                      </td>
-                      <td className="max-w-[240px] truncate px-4 py-3 text-xs text-[#64615A] dark:text-[#A3A199]">
-                        {r.observaciones || '—'}
-                      </td>
-                      <td className="px-4 py-3 whitespace-nowrap">
-                        <StatusLabel status={r.estado} />
-                      </td>
-                      <td className="px-4 py-3 text-right whitespace-nowrap">
-                        <div className="inline-flex items-center gap-1">
-                          <button
-                            type="button"
-                            onClick={() => setEditingRecord(r)}
-                            className="rounded-md p-1.5 text-[#64615A] transition-colors hover:bg-[#F6F5F2] hover:text-[#1C1B18] dark:text-[#A3A199] dark:hover:bg-[#2A2A27] dark:hover:text-[#F4F4F0]"
-                            aria-label={`Editar ${r.id}`}
-                          >
-                            <Pencil className="h-3.5 w-3.5" />
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => setDeletingRecord(r)}
-                            className="rounded-md p-1.5 text-[#64615A] transition-colors hover:bg-[#E07A5F]/15 hover:text-[#9C3B22] dark:text-[#A3A199] dark:hover:text-[#E07A5F]"
-                            aria-label={`Eliminar ${r.id}`}
-                          >
-                            <Trash2 className="h-3.5 w-3.5" />
-                          </button>
-                        </div>
-                      </td>
-                    </tr>
-                  ))}
+                  {paginatedRecords.map((r) => {
+                    const canReturn = Boolean(onReturnAssignments && isRecordAssigned(r));
+                    return (
+                      <tr
+                        key={r.id}
+                        className="transition-colors hover:bg-[#FAF9F6] dark:hover:bg-[#252522]"
+                      >
+                        <td className="px-3 py-3 font-mono text-xs font-medium whitespace-nowrap text-[#1C1B18] dark:text-[#F4F4F0]">
+                          {r.id}
+                        </td>
+                        <td className="px-2.5 py-3 font-mono text-xs whitespace-nowrap text-[#64615A] dark:text-[#A3A199]">
+                          {r.fecha}
+                        </td>
+                        <td className="px-2.5 py-3 font-mono text-xs whitespace-nowrap text-[#64615A] dark:text-[#A3A199]">
+                          {r.hora}
+                        </td>
+                        <td className="px-3 py-3 text-xs font-medium whitespace-nowrap text-[#1C1B18] dark:text-[#F4F4F0]">
+                          {isRecordReturned(r) ? (
+                            <span className="inline-flex items-center gap-1 rounded-md bg-[#D4A373]/20 px-1.5 py-0.5 text-[11px] font-semibold text-[#7A4E21] dark:text-[#D4A373]">
+                              <Undo2 className="h-2.5 w-2.5" />
+                              Devuelta
+                            </span>
+                          ) : (
+                            r.barco
+                          )}
+                        </td>
+                        <td className="px-3 py-3 whitespace-nowrap">
+                          <LocationLabel location={r.ubicacion} />
+                        </td>
+                        <td className="px-2.5 py-3 text-right font-mono text-xs font-medium whitespace-nowrap text-[#1C1B18] dark:text-[#F4F4F0]">
+                          {r.temperatura.toFixed(1)} {r.unidadTemp}
+                        </td>
+                        <td className="px-2.5 py-3 text-right font-mono text-xs font-medium whitespace-nowrap text-[#1C1B18] dark:text-[#F4F4F0]">
+                          {r.humedad.toFixed(1)}%
+                        </td>
+                        <td className="max-w-[180px] truncate px-3 py-3 text-xs text-[#64615A] dark:text-[#A3A199]">
+                          {r.observaciones || '—'}
+                        </td>
+                        <td className="px-2.5 py-3 whitespace-nowrap">
+                          <StatusLabel status={r.estado} />
+                        </td>
+                        <td className="px-3 py-3 text-right whitespace-nowrap">
+                          <div className="inline-flex items-center gap-1">
+                            {canReturn && (
+                              <button
+                                type="button"
+                                onClick={() => setReturningRecord(r)}
+                                className="rounded-md p-1.5 text-[#7A4E21] transition-colors hover:bg-[#D4A373]/20 dark:text-[#D4A373]"
+                                aria-label={`Regresar ${r.id} a asignación`}
+                                title="Regresar a Asignar Mediciones"
+                              >
+                                <Undo2 className="h-3.5 w-3.5" />
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              onClick={() => setEditingRecord(r)}
+                              className="rounded-md p-1.5 text-[#64615A] transition-colors hover:bg-[#F6F5F2] hover:text-[#1C1B18] dark:text-[#A3A199] dark:hover:bg-[#2A2A27] dark:hover:text-[#F4F4F0]"
+                              aria-label={`Editar ${r.id}`}
+                              title="Editar"
+                            >
+                              <Pencil className="h-3.5 w-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setDeletingRecord(r)}
+                              className="rounded-md p-1.5 text-[#64615A] transition-colors hover:bg-[#E07A5F]/15 hover:text-[#9C3B22] dark:text-[#A3A199] dark:hover:text-[#E07A5F]"
+                              aria-label={`Eliminar ${r.id}`}
+                              title="Eliminar"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
                 </tbody>
               </table>
             </div>
@@ -666,11 +768,20 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
       </section>
 
       <EditRecordModal
-        key={editingRecord?.id ?? 'closed'}
+        key={`edit-${editingRecord?.id ?? 'closed'}`}
         record={editingRecord}
         onClose={() => setEditingRecord(null)}
         onUpdated={onRecordUpdated}
         onSaveEdit={onSaveEdit}
+      />
+
+      <ReturnAssignmentModal
+        key={`return-${returningRecord?.id ?? 'closed'}`}
+        open={Boolean(returningRecord)}
+        records={returningRecord ? [returningRecord] : []}
+        loading={returningLoading}
+        onConfirm={handleConfirmReturnSingle}
+        onCancel={() => setReturningRecord(null)}
       />
 
       <ConfirmDialog

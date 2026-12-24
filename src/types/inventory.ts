@@ -28,7 +28,16 @@ export interface InspectionRecord {
   estado: RecordStatus;
   capturadoPor?: string;
   tipoInstrumento?: string;
+  enDevolucion?: boolean;
+  barcoAnterior?: string;
+  ubicacionAnterior?: AssignedLocation;
+  motivoDevolucion?: string;
+  devueltoAt?: string;
   createdAt: string;
+}
+
+export function isRecordReturned(record: InspectionRecord): boolean {
+  return Boolean(record.enDevolucion);
 }
 
 export function isRecordUnassigned(record: InspectionRecord): boolean {
@@ -38,6 +47,10 @@ export function isRecordUnassigned(record: InspectionRecord): boolean {
     !record.ubicacion ||
     record.ubicacion === 'Sin asignar'
   );
+}
+
+export function isRecordAssigned(record: InspectionRecord): boolean {
+  return !isRecordUnassigned(record) && !isRecordReturned(record);
 }
 
 export interface ImageAnalysisResult {

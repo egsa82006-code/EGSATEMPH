@@ -6,20 +6,25 @@ import {
   CheckSquare,
   Square,
   AlertCircle,
+  Undo2,
 } from 'lucide-react';
 import {
   InspectionRecord,
   LOCATION_POINTS,
   LocationPoint,
   getLocalDateString,
+  isRecordReturned,
   isRecordUnassigned,
 } from '../types/inventory';
 import { LocationLabel, StatusLabel } from './StatusIndicator';
 import { apiFetch } from '../lib/appSession';
 
+export type AssignmentFilterMode = 'pending' | 'today' | 'all' | 'returned';
+
 interface AdminAssignmentViewProps {
   records: InspectionRecord[];
   knownVessels: string[];
+  initialFilter?: AssignmentFilterMode;
   onRecordsAssigned: (updatedRecords: InspectionRecord[]) => void;
   onBulkAssign?: (
     ids: string[],
@@ -28,8 +33,6 @@ interface AdminAssignmentViewProps {
     observaciones: string
   ) => Promise<InspectionRecord[]>;
 }
-
-type AssignmentFilterMode = 'pending' | 'today' | 'all';
 
 const DEFAULT_VESSELS = [
   'MV Orion Leader',
@@ -41,11 +44,12 @@ const DEFAULT_VESSELS = [
 export const AdminAssignmentView: React.FC<AdminAssignmentViewProps> = ({
   records,
   knownVessels,
+  initialFilter = 'pending',
   onRecordsAssigned,
   onBulkAssign,
 }) => {
   const todayStr = getLocalDateString();
-  const [filterMode, setFilterMode] = useState<AssignmentFilterMode>('pending');
+  const [filterMode, setFilterMode] = useState<AssignmentFilterMode>(initialFilter);
   const [selectedDate, setSelectedDate] = useState<string>(todayStr);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
 
@@ -64,7 +68,12 @@ export const AdminAssignmentView: React.FC<AdminAssignmentViewProps> = ({
   }, [knownVessels]);
 
   const pendingCount = useMemo(
-    () => records.filter((r) => isRecordUnassigned(r)).length,
+    () => records.filter((r) => isRecordUnassigned(r) && !isRecordReturned(r)).length,
+    [records]
+  );
+
+  const returnedCount = useMemo(
+    () => records.filter((r) => isRecordReturned(r)).length,
     [records]
   );
 
@@ -75,7 +84,12 @@ export const AdminAssignmentView: React.FC<AdminAssignmentViewProps> = ({
 
   const visibleRecords = useMemo(() => {
     if (filterMode === 'pending') {
-      return records.filter((r) => isRecordUnassigned(r));
+      return records.filter((r) => isRecordUnassigned(r) && !isRecordReturned(r));
+    }
+    if (filterMode === 'returned') {
+      return records
+        .filter((r) => isRecordReturned(r))
+        .sort((a, b) => (b.devueltoAt || '').localeCompare(a.devueltoAt || ''));
     }
     if (filterMode === 'today') {
       return records.filter((r) => r.fecha === (selectedDate || todayStr));
@@ -230,6 +244,8 @@ export const AdminAssignmentView: React.FC<AdminAssignmentViewProps> = ({
         <div className="flex items-center gap-3 text-xs font-mono text-[#64615A] dark:text-[#A3A199]">
           <span>Pendientes: {pendingCount}</span>
           <span aria-hidden="true">·</span>
+          <span>Devueltas: {returnedCount}</span>
+          <span aria-hidden="true">·</span>
           <span>Hoy: {todayCount}</span>
         </div>
       </div>
@@ -300,6 +316,24 @@ export const AdminAssignmentView: React.FC<AdminAssignmentViewProps> = ({
               >
                 Todas ({records.length})
               </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setFilterMode('returned');
+                  setSelectedIds([]);
+                }}
+                title="Regreso de asignación — Mediciones devueltas desde Asignaciones o Base de Datos Consolidada"
+                className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium whitespace-nowrap transition-colors ${
+                  filterMode === 'returned'
+                    ? 'bg-white text-[#7A4E21] shadow-xs dark:bg-[#2A2A27] dark:text-[#D4A373]'
+                    : returnedCount > 0
+                    ? 'text-[#7A4E21] hover:bg-white/60 dark:text-[#D4A373] dark:hover:bg-[#2A2A27]/60'
+                    : 'text-[#64615A] hover:text-[#1C1B18] dark:text-[#A3A199] dark:hover:text-[#F4F4F0]'
+                }`}
+              >
+                <Undo2 className="h-3.5 w-3.5" />
+                <span>Devueltas ({returnedCount})</span>
+              </button>
             </div>
 
             {filterMode === 'today' && (
@@ -315,16 +349,29 @@ export const AdminAssignmentView: React.FC<AdminAssignmentViewProps> = ({
             )}
           </div>
 
+          {filterMode === 'returned' && (
+            <div className="flex items-start gap-2.5 border-b border-[#E5E2DC] bg-[#D4A373]/10 px-5 py-3 text-xs text-[#5E3C19] dark:border-[#32322E] dark:bg-[#D4A373]/10 dark:text-[#E5C19B]">
+              <Undo2 className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+              <span>
+                <strong>Regreso de asignación:</strong> Aquí aparecen todas las mediciones devueltas desde el listado de Asignaciones o la Base de Datos Consolidada. Selecciona una o varias para reasignarlas.
+              </span>
+            </div>
+          )}
+
           {visibleRecords.length === 0 ? (
             <div className="flex flex-col items-center justify-center px-6 py-14 text-center">
               <p className="text-sm font-medium text-[#1C1B18] dark:text-[#F4F4F0]">
                 {filterMode === 'pending'
                   ? 'No hay mediciones pendientes de asignación.'
+                  : filterMode === 'returned'
+                  ? 'No hay mediciones en regreso de asignación.'
                   : 'No se encontraron mediciones para la fecha seleccionada.'}
               </p>
               <p className="mt-1 text-xs text-[#64615A] dark:text-[#A3A199]">
                 {filterMode === 'pending'
                   ? 'Todas las lecturas capturadas ya cuentan con embarcación y silo asignados.'
+                  : filterMode === 'returned'
+                  ? 'Cuando regreses una asignación desde el módulo Asignaciones o la Base de Datos Consolidada, aparecerá aquí.'
                   : 'Pruebe otra fecha o cambie a la vista de todas las mediciones.'}
               </p>
             </div>
@@ -392,8 +439,20 @@ export const AdminAssignmentView: React.FC<AdminAssignmentViewProps> = ({
                           </div>
                         </td>
                         <td className="px-3 py-3">
-                          <div className="text-xs font-medium text-[#1C1B18] dark:text-[#F4F4F0]">
-                            {unassigned ? (
+                          <div className="flex flex-wrap items-center gap-1.5 text-xs font-medium text-[#1C1B18] dark:text-[#F4F4F0]">
+                            {isRecordReturned(r) ? (
+                              <>
+                                <span className="inline-flex items-center gap-1 rounded-md bg-[#D4A373]/20 px-1.5 py-0.5 text-[11px] font-semibold text-[#7A4E21] dark:text-[#D4A373]">
+                                  <Undo2 className="h-2.5 w-2.5" />
+                                  Devuelta
+                                </span>
+                                {r.barcoAnterior && (
+                                  <span className="text-[11px] text-[#64615A] dark:text-[#A3A199]">
+                                    Antes: {r.barcoAnterior}
+                                  </span>
+                                )}
+                              </>
+                            ) : unassigned ? (
                               <span className="text-[#9C3B22] dark:text-[#E07A5F]">
                                 Sin barco asignado
                               </span>
@@ -401,8 +460,13 @@ export const AdminAssignmentView: React.FC<AdminAssignmentViewProps> = ({
                               r.barco
                             )}
                           </div>
-                          <div className="mt-1">
+                          <div className="mt-1 flex flex-wrap items-center gap-1.5">
                             <LocationLabel location={r.ubicacion} />
+                            {isRecordReturned(r) && r.motivoDevolucion && (
+                              <span className="max-w-[180px] truncate text-[11px] text-[#64615A] dark:text-[#A3A199]" title={r.motivoDevolucion}>
+                                · {r.motivoDevolucion}
+                              </span>
+                            )}
                           </div>
                         </td>
                         <td className="px-3 py-3 whitespace-nowrap">
@@ -418,7 +482,7 @@ export const AdminAssignmentView: React.FC<AdminAssignmentViewProps> = ({
                             disabled={saving}
                             className="rounded-lg border border-[#E5E2DC] bg-white px-2.5 py-1 text-xs font-medium text-[#1C1B18] transition-colors hover:bg-[#EAE7DF] disabled:opacity-40 dark:border-[#32322E] dark:bg-[#141413] dark:text-[#F4F4F0] dark:hover:bg-[#2A2A27]"
                           >
-                            {unassigned ? 'Asignar' : 'Reasignar'}
+                            {isRecordReturned(r) ? 'Reasignar' : unassigned ? 'Asignar' : 'Reasignar'}
                           </button>
                         </td>
                       </tr>

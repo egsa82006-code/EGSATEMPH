@@ -156,6 +156,25 @@ export function parseAndValidateBackup(rawText: string): ParsedBackupResult {
     if (typeof r.tipoInstrumento === 'string' && r.tipoInstrumento.trim()) {
       record.tipoInstrumento = r.tipoInstrumento.trim().slice(0, 120);
     }
+    if (r.enDevolucion === true) {
+      record.enDevolucion = true;
+      if (typeof r.barcoAnterior === 'string' && r.barcoAnterior.trim()) {
+        record.barcoAnterior = r.barcoAnterior.trim().slice(0, 100);
+      }
+      const rawPrevLoc =
+        typeof r.ubicacionAnterior === 'string'
+          ? (r.ubicacionAnterior.trim() as AssignedLocation)
+          : undefined;
+      if (rawPrevLoc && VALID_LOCATIONS.has(rawPrevLoc)) {
+        record.ubicacionAnterior = rawPrevLoc;
+      }
+      if (typeof r.motivoDevolucion === 'string' && r.motivoDevolucion.trim()) {
+        record.motivoDevolucion = r.motivoDevolucion.trim().slice(0, 300);
+      }
+      if (typeof r.devueltoAt === 'string' && r.devueltoAt.trim()) {
+        record.devueltoAt = r.devueltoAt.trim().slice(0, 40);
+      }
+    }
 
     validRecords.push(record);
   });

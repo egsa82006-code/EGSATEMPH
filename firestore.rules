@@ -44,6 +44,8 @@ service cloud.firestore {
           'id', 'fecha', 'hora', 'barco', 'ubicacion',
           'temperatura', 'unidadTemp', 'humedad', 'observaciones',
           'estado', 'capturadoPor', 'tipoInstrumento',
+          'enDevolucion', 'barcoAnterior', 'ubicacionAnterior',
+          'motivoDevolucion', 'devueltoAt',
           'ownerId', 'createdAt', 'updatedAt'
         ]) &&
         isValidId(data.id) &&
@@ -64,6 +66,11 @@ service cloud.firestore {
         data.estado in ['Normal', 'Advertencia', 'Alerta'] &&
         (!('capturadoPor' in data) || (data.capturadoPor is string && data.capturadoPor.size() <= 64)) &&
         (!('tipoInstrumento' in data) || (data.tipoInstrumento is string && data.tipoInstrumento.size() <= 120)) &&
+        (!('enDevolucion' in data) || data.enDevolucion is bool) &&
+        (!('barcoAnterior' in data) || (data.barcoAnterior is string && data.barcoAnterior.size() <= 100)) &&
+        (!('ubicacionAnterior' in data) || (data.ubicacionAnterior is string && data.ubicacionAnterior.size() <= 32 && data.ubicacionAnterior in ['Silo 1', 'Silo 2', 'Silo 3', 'Bodega 2 Soya', 'Sin asignar'])) &&
+        (!('motivoDevolucion' in data) || (data.motivoDevolucion is string && data.motivoDevolucion.size() <= 300)) &&
+        (!('devueltoAt' in data) || (data.devueltoAt is string && data.devueltoAt.size() <= 40)) &&
         data.ownerId is string && data.ownerId.size() >= 1 && data.ownerId.size() <= 128 &&
         data.createdAt is timestamp &&
         data.updatedAt is timestamp;
@@ -96,7 +103,9 @@ service cloud.firestore {
         (
           (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly([
             'fecha', 'hora', 'barco', 'ubicacion', 'temperatura',
-            'unidadTemp', 'humedad', 'observaciones', 'estado', 'updatedAt'
+            'unidadTemp', 'humedad', 'observaciones', 'estado',
+            'enDevolucion', 'barcoAnterior', 'ubicacionAnterior',
+            'motivoDevolucion', 'devueltoAt', 'updatedAt'
           ])) ||
           (existing().ownerId == request.auth.uid &&
             incoming().diff(existing()).affectedKeys().hasOnly(['observaciones', 'updatedAt']))

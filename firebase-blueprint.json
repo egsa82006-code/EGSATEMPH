@@ -73,6 +73,31 @@
           "description": "Tipo de instrumento detectado por OCR.",
           "maxLength": 120
         },
+        "enDevolucion": {
+          "type": "boolean",
+          "description": "Indica si la medición fue devuelta desde el listado de asignaciones o base consolidada para reasignación."
+        },
+        "barcoAnterior": {
+          "type": "string",
+          "description": "Embarcación previa antes de devolver la asignación.",
+          "maxLength": 100
+        },
+        "ubicacionAnterior": {
+          "type": "string",
+          "description": "Ubicación previa antes de devolver la asignación.",
+          "enum": ["Silo 1", "Silo 2", "Silo 3", "Bodega 2 Soya", "Sin asignar"],
+          "maxLength": 32
+        },
+        "motivoDevolucion": {
+          "type": "string",
+          "description": "Motivo opcional por el cual se regresó la medición a asignación.",
+          "maxLength": 300
+        },
+        "devueltoAt": {
+          "type": "string",
+          "description": "Fecha y hora ISO en que se regresó la medición.",
+          "maxLength": 40
+        },
         "ownerId": {
           "type": "string",
           "description": "UID de Firebase Auth del usuario creador del registro.",

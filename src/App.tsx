@@ -21,6 +21,9 @@ const AdminDashboardView = lazy(() =>
 const AdminAssignmentView = lazy(() =>
   import('./components/AdminAssignmentView').then((m) => ({ default: m.AdminAssignmentView }))
 );
+const AssignedRecordsView = lazy(() =>
+  import('./components/AssignedRecordsView').then((m) => ({ default: m.AssignedRecordsView }))
+);
 const GoogleWorkspacePanel = lazy(() =>
   import('./components/GoogleWorkspacePanel').then((m) => ({ default: m.GoogleWorkspacePanel }))
 );
@@ -30,6 +33,7 @@ const ReportBuilderView = lazy(() =>
 const BackupModal = lazy(() =>
   import('./components/BackupModal').then((m) => ({ default: m.BackupModal }))
 );
+import type { AssignmentFilterMode } from './components/AdminAssignmentView';
 import type { EditRecordPatch } from './components/EditRecordModal';
 import { apiFetch, clearAppSession, setOnUnauthorized } from './lib/appSession';
 import {
@@ -46,15 +50,20 @@ import {
   deleteFirestoreRecord,
   importLocalRecordsToFirestore,
   restoreFirestoreRecords,
+  returnFirestoreAssignments,
   subscribeToInspectionRecords,
   updateFirestoreRecord,
 } from './services/firestoreRecords';
 
-type AdminTab = 'dashboard' | 'assign' | 'capture' | 'reports' | 'workspace';
+type AdminTab = 'dashboard' | 'assign' | 'assignments' | 'capture' | 'reports' | 'workspace';
 
 export default function App() {
   const [role, setRole] = useState<UserRole | null>(null);
   const [adminTab, setAdminTab] = useState<AdminTab>('dashboard');
+  const [assignSeed, setAssignSeed] = useState<{ filter: AssignmentFilterMode; key: number }>({
+    filter: 'pending',
+    key: 0,
+  });
   const [isDark, setIsDark] = useState<boolean>(false);
   const [reportSeed, setReportSeed] = useState<{
     vessel: string;
@@ -273,6 +282,30 @@ export default function App() {
     return data.updatedRecords as InspectionRecord[];
   };
 
+  const handleReturnAssignments = async (
+    ids: string[],
+    motivo: string
+  ): Promise<InspectionRecord[]> => {
+    if (isFirestoreActive) {
+      return returnFirestoreAssignments(records, ids, motivo);
+    }
+    const res = await apiFetch('/api/records/return-assignment', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ids, motivo }),
+    });
+    const data = await res.json();
+    if (!res.ok) {
+      throw new Error(data?.error || 'No se pudieron regresar las asignaciones.');
+    }
+    return data.updatedRecords as InspectionRecord[];
+  };
+
+  const openAssignmentTab = (filter: AssignmentFilterMode) => {
+    setAssignSeed((prev) => ({ filter, key: prev.key + 1 }));
+    setAdminTab('assign');
+  };
+
   const handleSaveEdit = async (id: string, patch: EditRecordPatch): Promise<InspectionRecord> => {
     if (isFirestoreActive) {
       return updateFirestoreRecord(id, patch);
@@ -432,7 +465,7 @@ export default function App() {
               </button>
               <button
                 type="button"
-                onClick={() => setAdminTab('assign')}
+                onClick={() => openAssignmentTab('pending')}
                 className={`whitespace-nowrap shrink-0 border-b-2 py-1 transition-colors ${
                   adminTab === 'assign'
                     ? 'border-[#1C1B18] text-[#1C1B18] dark:border-[#F4F4F0] dark:text-[#F4F4F0]'
@@ -440,6 +473,17 @@ export default function App() {
                 }`}
               >
                 Asignar Mediciones
+              </button>
+              <button
+                type="button"
+                onClick={() => setAdminTab('assignments')}
+                className={`whitespace-nowrap shrink-0 border-b-2 py-1 transition-colors ${
+                  adminTab === 'assignments'
+                    ? 'border-[#1C1B18] text-[#1C1B18] dark:border-[#F4F4F0] dark:text-[#F4F4F0]'
+                    : 'border-transparent text-[#64615A] hover:text-[#1C1B18] dark:text-[#A3A199] dark:hover:text-[#F4F4F0]'
+                }`}
+              >
+                Asignaciones
               </button>
               <button
                 type="button"
@@ -628,11 +672,14 @@ export default function App() {
                 loading={loadingRecords}
                 onRecordUpdated={handleRecordUpdated}
                 onRecordDeleted={handleRecordDeleted}
+                onRecordsReturned={handleRecordsAssigned}
                 onSaveEdit={handleSaveEdit}
                 onDeleteRecord={handleDeleteRecord}
+                onReturnAssignments={handleReturnAssignments}
                 onOpenWorkspace={() => setAdminTab('workspace')}
                 onOpenCapture={() => setAdminTab('capture')}
-                onOpenAssign={() => setAdminTab('assign')}
+                onOpenAssign={() => openAssignmentTab('pending')}
+                onOpenReturnedQueue={() => openAssignmentTab('returned')}
                 onOpenReports={(vessel, dateFrom, dateTo) => {
                   setReportSeed((prev) => ({
                     vessel,
@@ -648,10 +695,25 @@ export default function App() {
             )}
             {adminTab === 'assign' && (
               <AdminAssignmentView
+                key={assignSeed.key}
                 records={records}
                 knownVessels={knownVessels}
+                initialFilter={assignSeed.filter}
                 onRecordsAssigned={handleRecordsAssigned}
                 onBulkAssign={handleBulkAssign}
+              />
+            )}
+            {adminTab === 'assignments' && (
+              <AssignedRecordsView
+                records={records}
+                loading={loadingRecords}
+                onRecordUpdated={handleRecordUpdated}
+                onRecordDeleted={handleRecordDeleted}
+                onRecordsReturned={handleRecordsAssigned}
+                onSaveEdit={handleSaveEdit}
+                onDeleteRecord={handleDeleteRecord}
+                onReturnAssignments={handleReturnAssignments}
+                onOpenReturnedQueue={() => openAssignmentTab('returned')}
               />
             )}
             {adminTab === 'capture' && (

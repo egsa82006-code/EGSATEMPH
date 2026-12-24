@@ -30,6 +30,11 @@ interface InspectionRecord {
   estado: RecordStatus;
   capturadoPor?: string;
   tipoInstrumento?: string;
+  enDevolucion?: boolean;
+  barcoAnterior?: string;
+  ubicacionAnterior?: AssignedLocation;
+  motivoDevolucion?: string;
+  devueltoAt?: string;
   createdAt: string;
 }
 
@@ -744,13 +749,65 @@ export async function createApp(options?: { dataDir?: string; attachFrontend?: b
           typeof observaciones === 'string' && observaciones.trim().length > 0
             ? observaciones.trim()
             : r.observaciones,
+        enDevolucion: false,
       };
+      delete updated.barcoAnterior;
+      delete updated.ubicacionAnterior;
+      delete updated.motivoDevolucion;
+      delete updated.devueltoAt;
       updatedRecords.push(updated);
       return updated;
     });
 
     if (updatedRecords.length === 0) {
       res.status(404).json({ error: 'No se encontraron registros con los IDs seleccionados.' });
+      return;
+    }
+
+    writeRecords(nextRecords);
+    res.json({ updatedRecords });
+  });
+
+  app.post('/api/records/return-assignment', requireAdmin, (req: Request, res: Response) => {
+    const { ids, motivo } = req.body ?? {};
+    if (!Array.isArray(ids) || ids.length === 0) {
+      res.status(400).json({ error: 'Seleccione al menos una asignación para regresar.' });
+      return;
+    }
+
+    const cleanMotivo =
+      typeof motivo === 'string' ? motivo.trim().slice(0, 300) : '';
+    const idSet = new Set<string>(ids.map(String));
+    const records = readRecords();
+    const returnedAt = new Date().toISOString();
+    const updatedRecords: InspectionRecord[] = [];
+
+    const nextRecords = records.map((r) => {
+      if (!idSet.has(r.id)) return r;
+      const isCurrentlyAssigned = r.barco && r.barco !== 'Sin asignar';
+      if (!isCurrentlyAssigned) return r;
+
+      const updated: InspectionRecord = {
+        ...r,
+        barco: 'Sin asignar',
+        enDevolucion: true,
+        barcoAnterior: r.barco.slice(0, 100),
+        ubicacionAnterior: r.ubicacion,
+        devueltoAt: returnedAt,
+      };
+      if (cleanMotivo) {
+        updated.motivoDevolucion = cleanMotivo;
+      } else {
+        delete updated.motivoDevolucion;
+      }
+      updatedRecords.push(updated);
+      return updated;
+    });
+
+    if (updatedRecords.length === 0) {
+      res.status(404).json({
+        error: 'No se encontraron asignaciones activas con los IDs seleccionados.',
+      });
       return;
     }
 
@@ -807,6 +864,13 @@ export async function createApp(options?: { dataDir?: string; attachFrontend?: b
       observaciones: typeof observaciones === 'string' ? observaciones.trim() : existing.observaciones,
       estado: computeStatus(tempNum, cleanUnit, humNum),
     };
+    if (cleanBarco !== 'Sin asignar' && ubicacion !== 'Sin asignar') {
+      updated.enDevolucion = false;
+      delete updated.barcoAnterior;
+      delete updated.ubicacionAnterior;
+      delete updated.motivoDevolucion;
+      delete updated.devueltoAt;
+    }
 
     records[idx] = updated;
     writeRecords(records);
@@ -1114,8 +1178,27 @@ export async function createApp(options?: { dataDir?: string; attachFrontend?: b
     if (process.env.NODE_ENV !== 'production') {
       const { createServer: createViteServer } = await import('vite');
       const vite = await createViteServer({
-        server: { middlewareMode: true },
+        server: { middlewareMode: true, ws: false, hmr: false },
         appType: 'spa',
+        plugins: [
+          {
+            name: 'disable-vite-client-ws-connect',
+            transform(code, id) {
+              if (id.includes('/vite/dist/client/client.mjs')) {
+                return code
+                  .replace(
+                    'transport.connect(createHMRHandler(handleMessage));',
+                    '/* HMR WebSocket disabled in Express middleware mode */'
+                  )
+                  .replace(
+                    'else throw new SendBeforeConnectError("send was called before connect");',
+                    'else return;'
+                  );
+              }
+              return null;
+            },
+          },
+        ],
       });
       app.use(vite.middlewares);
     } else {

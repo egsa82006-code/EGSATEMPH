@@ -3,6 +3,7 @@ import {
   Timestamp,
   collection,
   deleteDoc,
+  deleteField,
   doc,
   limit,
   onSnapshot,
@@ -128,6 +129,11 @@ export function subscribeToInspectionRecords(
           estado: d.estado || 'Normal',
           capturadoPor: d.capturadoPor ? String(d.capturadoPor) : undefined,
           tipoInstrumento: d.tipoInstrumento ? String(d.tipoInstrumento) : undefined,
+          enDevolucion: Boolean(d.enDevolucion),
+          barcoAnterior: d.barcoAnterior ? String(d.barcoAnterior) : undefined,
+          ubicacionAnterior: d.ubicacionAnterior ? (d.ubicacionAnterior as AssignedLocation) : undefined,
+          motivoDevolucion: d.motivoDevolucion ? String(d.motivoDevolucion) : undefined,
+          devueltoAt: d.devueltoAt ? String(d.devueltoAt) : undefined,
           createdAt: createdTs,
         };
       });
@@ -234,6 +240,11 @@ export async function bulkAssignFirestoreRecords(
       barco: cleanBarco,
       ubicacion,
       observaciones: nextObs,
+      enDevolucion: false,
+      barcoAnterior: deleteField(),
+      ubicacionAnterior: deleteField(),
+      motivoDevolucion: deleteField(),
+      devueltoAt: deleteField(),
       updatedAt: serverTimestamp(),
     });
     updated.push({
@@ -241,8 +252,64 @@ export async function bulkAssignFirestoreRecords(
       barco: cleanBarco,
       ubicacion,
       observaciones: nextObs,
+      enDevolucion: false,
+      barcoAnterior: undefined,
+      ubicacionAnterior: undefined,
+      motivoDevolucion: undefined,
+      devueltoAt: undefined,
     });
   }
+
+  try {
+    await batch.commit();
+    return updated;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, COLLECTION_NAME);
+  }
+}
+
+export async function returnFirestoreAssignments(
+  records: InspectionRecord[],
+  ids: string[],
+  motivo: string
+): Promise<InspectionRecord[]> {
+  const cleanMotivo = motivo.trim().slice(0, 300);
+  const returnedAt = new Date().toISOString();
+  const idSet = new Set(ids);
+  const batch = writeBatch(db);
+  const updated: InspectionRecord[] = [];
+
+  for (const r of records) {
+    if (!idSet.has(r.id)) continue;
+    if (!r.barco || r.barco === 'Sin asignar') continue;
+
+    const patchPayload: Record<string, unknown> = {
+      barco: 'Sin asignar',
+      enDevolucion: true,
+      barcoAnterior: r.barco.slice(0, 100),
+      ubicacionAnterior: r.ubicacion,
+      devueltoAt: returnedAt,
+      updatedAt: serverTimestamp(),
+    };
+    if (cleanMotivo) {
+      patchPayload.motivoDevolucion = cleanMotivo;
+    } else {
+      patchPayload.motivoDevolucion = deleteField();
+    }
+
+    batch.update(doc(db, COLLECTION_NAME, r.id), patchPayload);
+    updated.push({
+      ...r,
+      barco: 'Sin asignar',
+      enDevolucion: true,
+      barcoAnterior: r.barco.slice(0, 100),
+      ubicacionAnterior: r.ubicacion,
+      motivoDevolucion: cleanMotivo || undefined,
+      devueltoAt: returnedAt,
+    });
+  }
+
+  if (updated.length === 0) return [];
 
   try {
     await batch.commit();
@@ -271,9 +338,10 @@ export async function updateFirestoreRecord(
   const cleanTemp = Number(patch.temperatura.toFixed(1));
   const cleanHum = Number(patch.humedad.toFixed(1));
   const estado = computeRecordStatus(cleanTemp, patch.unidadTemp, cleanHum);
+  const isAssignedNow = cleanBarco !== 'Sin asignar' && patch.ubicacion !== 'Sin asignar';
 
   try {
-    await updateDoc(doc(db, COLLECTION_NAME, id), {
+    const updatePayload: Record<string, unknown> = {
       fecha: patch.fecha.slice(0, 10),
       hora: patch.hora.slice(0, 5),
       barco: cleanBarco,
@@ -284,7 +352,15 @@ export async function updateFirestoreRecord(
       observaciones: cleanObs,
       estado,
       updatedAt: serverTimestamp(),
-    });
+    };
+    if (isAssignedNow) {
+      updatePayload.enDevolucion = false;
+      updatePayload.barcoAnterior = deleteField();
+      updatePayload.ubicacionAnterior = deleteField();
+      updatePayload.motivoDevolucion = deleteField();
+      updatePayload.devueltoAt = deleteField();
+    }
+    await updateDoc(doc(db, COLLECTION_NAME, id), updatePayload);
     return {
       id,
       fecha: patch.fecha,
@@ -296,6 +372,7 @@ export async function updateFirestoreRecord(
       humedad: cleanHum,
       observaciones: cleanObs,
       estado,
+      enDevolucion: isAssignedNow ? false : undefined,
       createdAt: new Date().toISOString(),
     };
   } catch (error) {

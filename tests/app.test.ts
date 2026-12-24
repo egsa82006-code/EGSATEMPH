@@ -247,6 +247,52 @@ test('API Auth & RBAC: blocks unauthenticated requests, locks first-run claim, a
   });
   assert.equal(assignRes.status, 200);
 
+  // Operator cannot return assignments (403)
+  const opReturnForbidden = await fetch(`${baseUrl}/api/records/return-assignment`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${opToken}`,
+    },
+    body: JSON.stringify({ ids: [createdId], motivo: 'Intento sin permiso' }),
+  });
+  assert.equal(opReturnForbidden.status, 403);
+
+  // Admin returns assignment to Asignar Mediciones -> Devueltas
+  const returnRes = await fetch(`${baseUrl}/api/records/return-assignment`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${adminToken}`,
+    },
+    body: JSON.stringify({ ids: [createdId], motivo: 'Barco incorrecto' }),
+  });
+  assert.equal(returnRes.status, 200);
+  const returnData = await returnRes.json();
+  assert.equal(returnData.updatedRecords[0].barco, 'Sin asignar');
+  assert.equal(returnData.updatedRecords[0].enDevolucion, true);
+  assert.equal(returnData.updatedRecords[0].barcoAnterior, 'MV Test Orion');
+  assert.equal(returnData.updatedRecords[0].motivoDevolucion, 'Barco incorrecto');
+
+  // Re-assigning clears enDevolucion and return metadata
+  const reassignRes = await fetch(`${baseUrl}/api/records/bulk-assign`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${adminToken}`,
+    },
+    body: JSON.stringify({
+      ids: [createdId],
+      barco: 'MV Test Corrected',
+      ubicacion: 'Silo 2',
+    }),
+  });
+  assert.equal(reassignRes.status, 200);
+  const reassignData = await reassignRes.json();
+  assert.equal(reassignData.updatedRecords[0].barco, 'MV Test Corrected');
+  assert.equal(reassignData.updatedRecords[0].enDevolucion, false);
+  assert.equal(reassignData.updatedRecords[0].barcoAnterior, undefined);
+
   const editRes = await fetch(`${baseUrl}/api/records/${encodeURIComponent(createdId)}`, {
     method: 'PUT',
     headers: {
