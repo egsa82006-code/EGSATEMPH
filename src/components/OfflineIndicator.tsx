@@ -30,9 +30,9 @@ export const OfflineIndicator: React.FC = () => {
   return (
     <div
       role="status"
-      className="no-print fixed bottom-4 left-4 z-50 flex items-center gap-2 rounded-xl border border-[#D4A373]/60 bg-[#1C1B18] px-3.5 py-2 text-xs font-medium text-[#F6F5F2] shadow-lg"
+      className="no-print fixed bottom-4 left-4 z-50 flex items-center gap-2 rounded-xl border border-[#F59E0B]/60 bg-[#0F172A] px-3.5 py-2 text-xs font-medium text-[#F8FAFC] shadow-lg"
     >
-      <WifiOff className="h-3.5 w-3.5 text-[#D4A373]" />
+      <WifiOff className="h-3.5 w-3.5 text-[#F59E0B]" />
       <span>Sin conexión — Mostrando datos en caché</span>
     </div>
   );

@@ -16,7 +16,7 @@ export const GoogleSignInButton: React.FC<GoogleSignInButtonProps> = ({
       type="button"
       onClick={onClick}
       disabled={disabled}
-      className="gsi-material-button focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#1C1B18] dark:focus-visible:outline-[#F4F4F0]"
+      className="gsi-material-button focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#3B82F6]"
     >
       <div className="gsi-material-button-content-wrapper">
         <div className="gsi-material-button-icon">

@@ -204,19 +204,19 @@ export const BackupModal: React.FC<BackupModalProps> = ({
       aria-modal="true"
       aria-labelledby="backup-modal-title"
     >
-      <div className="flex max-h-[90vh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-[#E5E2DC] bg-white shadow-xl dark:border-[#32322E] dark:bg-[#20201E]">
+      <div className="flex max-h-[90vh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-[#E2E8F0] bg-white shadow-xl dark:border-[#1F2937] dark:bg-[#111827]">
         {/* Header */}
-        <div className="flex items-start justify-between gap-4 border-b border-[#E5E2DC] px-6 py-4 dark:border-[#32322E]">
+        <div className="flex items-start justify-between gap-4 border-b border-[#E2E8F0] px-6 py-4 dark:border-[#1F2937]">
           <div className="flex items-center gap-2.5">
-            <HardDrive className="h-5 w-5 text-[#1C1B18] dark:text-[#F4F4F0]" />
+            <HardDrive className="h-5 w-5 text-[#0F172A] dark:text-[#F1F5F9]" />
             <div>
               <h2
                 id="backup-modal-title"
-                className="font-display text-lg font-semibold text-[#1C1B18] dark:text-[#F4F4F0]"
+                className="font-display text-lg font-semibold text-[#0F172A] dark:text-[#F1F5F9]"
               >
                 Copia de Seguridad y Auditoría
               </h2>
-              <p className="text-xs text-[#64615A] dark:text-[#A3A199]">
+              <p className="text-xs text-[#64748B] dark:text-[#94A3B8]">
                 Exportación con respaldo anti-bloqueo de navegador y restauración verificada.
               </p>
             </div>
@@ -225,7 +225,7 @@ export const BackupModal: React.FC<BackupModalProps> = ({
           <button
             type="button"
             onClick={onClose}
-            className="rounded-lg p-1.5 text-[#64615A] hover:bg-[#F6F5F2] dark:text-[#A3A199] dark:hover:bg-[#2A2A27]"
+            className="rounded-lg p-1.5 text-[#64748B] hover:bg-[#F8FAFC] dark:text-[#94A3B8] dark:hover:bg-[#1E293B]"
             aria-label="Cerrar ventana de respaldo"
           >
             <X className="h-4 w-4" />
@@ -233,7 +233,7 @@ export const BackupModal: React.FC<BackupModalProps> = ({
         </div>
 
         {/* Segmented Tabs */}
-        <div className="flex gap-1 border-b border-[#E5E2DC] bg-[#FAF9F6] px-6 py-2.5 dark:border-[#32322E] dark:bg-[#191917]">
+        <div className="flex gap-1 border-b border-[#E2E8F0] bg-[#F8FAFC] px-6 py-2.5 dark:border-[#1F2937] dark:bg-[#0F172A]">
           <button
             type="button"
             onClick={() => {
@@ -243,8 +243,8 @@ export const BackupModal: React.FC<BackupModalProps> = ({
             }}
             className={`rounded-lg px-3.5 py-1.5 text-xs font-medium transition-colors ${
               activeTab === 'export'
-                ? 'bg-[#1C1B18] text-[#F6F5F2] dark:bg-[#F4F4F0] dark:text-[#141413]'
-                : 'text-[#64615A] hover:text-[#1C1B18] dark:text-[#A3A199] dark:hover:text-[#F4F4F0]'
+                ? 'bg-[#0F172A] text-[#F8FAFC] dark:bg-[#F1F5F9] dark:text-[#0B1120]'
+                : 'text-[#64748B] hover:text-[#0F172A] dark:text-[#94A3B8] dark:hover:text-[#F1F5F9]'
             }`}
           >
             Exportar Respaldo ({records.length})
@@ -258,8 +258,8 @@ export const BackupModal: React.FC<BackupModalProps> = ({
             }}
             className={`rounded-lg px-3.5 py-1.5 text-xs font-medium transition-colors ${
               activeTab === 'restore'
-                ? 'bg-[#1C1B18] text-[#F6F5F2] dark:bg-[#F4F4F0] dark:text-[#141413]'
-                : 'text-[#64615A] hover:text-[#1C1B18] dark:text-[#A3A199] dark:hover:text-[#F4F4F0]'
+                ? 'bg-[#0F172A] text-[#F8FAFC] dark:bg-[#F1F5F9] dark:text-[#0B1120]'
+                : 'text-[#64748B] hover:text-[#0F172A] dark:text-[#94A3B8] dark:hover:text-[#F1F5F9]'
             }`}
           >
             Restaurar Respaldo
@@ -271,7 +271,7 @@ export const BackupModal: React.FC<BackupModalProps> = ({
           {notice && (
             <div
               role="status"
-              className="flex items-start gap-2 rounded-xl border border-[#9CB380]/50 bg-[#9CB380]/15 px-3.5 py-2.5 text-xs text-[#2E4618] dark:border-[#9CB380]/30 dark:bg-[#9CB380]/10 dark:text-[#B8CE9C]"
+              className="flex items-start gap-2 rounded-xl border border-[#22C55E]/50 bg-[#22C55E]/15 px-3.5 py-2.5 text-xs text-[#15803D] dark:border-[#22C55E]/30 dark:bg-[#22C55E]/10 dark:text-[#4ADE80]"
             >
               <Check className="mt-0.5 h-3.5 w-3.5 shrink-0" />
               <span>{notice}</span>
@@ -281,7 +281,7 @@ export const BackupModal: React.FC<BackupModalProps> = ({
           {error && (
             <div
               role="alert"
-              className="rounded-xl border border-[#E07A5F]/50 bg-[#E07A5F]/15 px-3.5 py-2.5 text-xs text-[#7C2B17] dark:text-[#F09D87]"
+              className="rounded-xl border border-[#EF4444]/50 bg-[#EF4444]/15 px-3.5 py-2.5 text-xs text-[#B91C1C] dark:text-[#F87171]"
             >
               {error}
             </div>
@@ -289,29 +289,29 @@ export const BackupModal: React.FC<BackupModalProps> = ({
 
           {activeTab === 'export' ? (
             <>
-              <div className="grid grid-cols-3 gap-3 rounded-xl border border-[#E5E2DC] bg-[#F6F5F2] p-3.5 text-xs dark:border-[#32322E] dark:bg-[#141413]">
+              <div className="grid grid-cols-3 gap-3 rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] p-3.5 text-xs dark:border-[#1F2937] dark:bg-[#0B1120]">
                 <div>
-                  <span className="text-[#64615A] dark:text-[#A3A199]">Registros incluidos</span>
-                  <p className="mt-0.5 font-mono text-base font-semibold text-[#1C1B18] dark:text-[#F4F4F0]">
+                  <span className="text-[#64748B] dark:text-[#94A3B8]">Registros incluidos</span>
+                  <p className="mt-0.5 font-mono text-base font-semibold text-[#0F172A] dark:text-[#F1F5F9]">
                     {records.length}
                   </p>
                 </div>
                 <div>
-                  <span className="text-[#64615A] dark:text-[#A3A199]">Rango de fechas</span>
-                  <p className="mt-0.5 font-mono font-medium text-[#1C1B18] dark:text-[#F4F4F0]">
+                  <span className="text-[#64748B] dark:text-[#94A3B8]">Rango de fechas</span>
+                  <p className="mt-0.5 font-mono font-medium text-[#0F172A] dark:text-[#F1F5F9]">
                     {dateRangeText}
                   </p>
                 </div>
                 <div>
-                  <span className="text-[#64615A] dark:text-[#A3A199]">Origen activo</span>
-                  <p className="mt-0.5 font-medium text-[#1C1B18] dark:text-[#F4F4F0]">
+                  <span className="text-[#64748B] dark:text-[#94A3B8]">Origen activo</span>
+                  <p className="mt-0.5 font-medium text-[#0F172A] dark:text-[#F1F5F9]">
                     {isFirestoreActive ? 'Nube Firestore' : 'Servidor local'}
                   </p>
                 </div>
               </div>
 
               {inIframe && (
-                <p className="rounded-xl border border-[#D4A373]/50 bg-[#D4A373]/15 px-3.5 py-2.5 text-xs text-[#43403A] dark:border-[#D4A373]/30 dark:bg-[#D4A373]/10 dark:text-[#D5D2CA]">
+                <p className="rounded-xl border border-[#F59E0B]/50 bg-[#F59E0B]/15 px-3.5 py-2.5 text-xs text-[#334155] dark:border-[#F59E0B]/30 dark:bg-[#F59E0B]/10 dark:text-[#CBD5E1]">
                   Si este navegador restringe las descargas automáticas, usa <strong>Copiar Respaldo JSON</strong> o abre el texto completo abajo para guardarlo sin bloqueos.
                 </p>
               )}
@@ -321,7 +321,7 @@ export const BackupModal: React.FC<BackupModalProps> = ({
                   type="button"
                   onClick={handleDownloadJson}
                   disabled={records.length === 0}
-                  className="inline-flex items-center gap-2 rounded-xl bg-[#1C1B18] px-4 py-2.5 text-xs font-medium text-[#F6F5F2] transition-colors hover:bg-[#33312C] disabled:opacity-40 dark:bg-[#F4F4F0] dark:text-[#141413] dark:hover:bg-[#E0DFDA]"
+                  className="inline-flex items-center gap-2 rounded-xl bg-[#0F172A] px-4 py-2.5 text-xs font-medium text-[#F8FAFC] transition-colors hover:bg-[#1E293B] disabled:opacity-40 dark:bg-[#F1F5F9] dark:text-[#0B1120] dark:hover:bg-[#E2E8F0]"
                 >
                   <Download className="h-3.5 w-3.5" />
                   <span>Descargar Respaldo (.json)</span>
@@ -332,7 +332,7 @@ export const BackupModal: React.FC<BackupModalProps> = ({
                     type="button"
                     onClick={handleShareFile}
                     disabled={records.length === 0}
-                    className="inline-flex items-center gap-2 rounded-xl border border-[#E5E2DC] bg-white px-3.5 py-2.5 text-xs font-medium text-[#1C1B18] transition-colors hover:bg-[#F6F5F2] disabled:opacity-40 dark:border-[#32322E] dark:bg-[#141413] dark:text-[#F4F4F0]"
+                    className="inline-flex items-center gap-2 rounded-xl border border-[#E2E8F0] bg-white px-3.5 py-2.5 text-xs font-medium text-[#0F172A] transition-colors hover:bg-[#F8FAFC] disabled:opacity-40 dark:border-[#1F2937] dark:bg-[#0B1120] dark:text-[#F1F5F9]"
                   >
                     <Share2 className="h-3.5 w-3.5" />
                     <span>Compartir / Guardar en celular</span>
@@ -343,7 +343,7 @@ export const BackupModal: React.FC<BackupModalProps> = ({
                   type="button"
                   onClick={handleCopyJson}
                   disabled={records.length === 0}
-                  className="inline-flex items-center gap-2 rounded-xl border border-[#E5E2DC] bg-white px-3.5 py-2.5 text-xs font-medium text-[#1C1B18] transition-colors hover:bg-[#F6F5F2] disabled:opacity-40 dark:border-[#32322E] dark:bg-[#141413] dark:text-[#F4F4F0]"
+                  className="inline-flex items-center gap-2 rounded-xl border border-[#E2E8F0] bg-white px-3.5 py-2.5 text-xs font-medium text-[#0F172A] transition-colors hover:bg-[#F8FAFC] disabled:opacity-40 dark:border-[#1F2937] dark:bg-[#0B1120] dark:text-[#F1F5F9]"
                 >
                   <ClipboardCopy className="h-3.5 w-3.5" />
                   <span>Copiar Respaldo JSON</span>
@@ -353,7 +353,7 @@ export const BackupModal: React.FC<BackupModalProps> = ({
                   type="button"
                   onClick={handleCopyCsv}
                   disabled={records.length === 0}
-                  className="inline-flex items-center gap-2 rounded-xl border border-[#E5E2DC] bg-white px-3.5 py-2.5 text-xs font-medium text-[#1C1B18] transition-colors hover:bg-[#F6F5F2] disabled:opacity-40 dark:border-[#32322E] dark:bg-[#141413] dark:text-[#F4F4F0]"
+                  className="inline-flex items-center gap-2 rounded-xl border border-[#E2E8F0] bg-white px-3.5 py-2.5 text-xs font-medium text-[#0F172A] transition-colors hover:bg-[#F8FAFC] disabled:opacity-40 dark:border-[#1F2937] dark:bg-[#0B1120] dark:text-[#F1F5F9]"
                 >
                   <ClipboardCopy className="h-3.5 w-3.5" />
                   <span>Copiar Tabla CSV</span>
@@ -362,7 +362,7 @@ export const BackupModal: React.FC<BackupModalProps> = ({
                 <button
                   type="button"
                   onClick={() => setShowRawJson((prev) => !prev)}
-                  className="inline-flex items-center gap-1.5 rounded-xl border border-[#E5E2DC] bg-[#F6F5F2] px-3 py-2.5 text-xs font-medium text-[#64615A] transition-colors hover:text-[#1C1B18] dark:border-[#32322E] dark:bg-[#141413] dark:text-[#A3A199] dark:hover:text-[#F4F4F0]"
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] px-3 py-2.5 text-xs font-medium text-[#64748B] transition-colors hover:text-[#0F172A] dark:border-[#1F2937] dark:bg-[#0B1120] dark:text-[#94A3B8] dark:hover:text-[#F1F5F9]"
                 >
                   <Eye className="h-3.5 w-3.5" />
                   <span>{showRawJson ? 'Ocultar texto JSON' : 'Ver texto JSON'}</span>
@@ -373,7 +373,7 @@ export const BackupModal: React.FC<BackupModalProps> = ({
                 <div>
                   <label
                     htmlFor="backup-raw-json"
-                    className="block text-[11px] font-medium text-[#64615A] dark:text-[#A3A199]"
+                    className="block text-[11px] font-medium text-[#64748B] dark:text-[#94A3B8]"
                   >
                     Contenido íntegro del respaldo (seleccionable para guardar manualmente)
                   </label>
@@ -383,20 +383,20 @@ export const BackupModal: React.FC<BackupModalProps> = ({
                     rows={8}
                     value={backupJson}
                     onFocus={(e) => e.currentTarget.select()}
-                    className="mt-1.5 w-full rounded-xl border border-[#E5E2DC] bg-[#F6F5F2] p-3 font-mono text-[11px] text-[#1C1B18] outline-none dark:border-[#32322E] dark:bg-[#141413] dark:text-[#F4F4F0]"
+                    className="mt-1.5 w-full rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] p-3 font-mono text-[11px] text-[#0F172A] outline-none dark:border-[#1F2937] dark:bg-[#0B1120] dark:text-[#F1F5F9]"
                   />
                 </div>
               )}
             </>
           ) : (
             <>
-              <div className="rounded-xl border border-dashed border-[#D8D4CC] bg-[#FAF9F6] p-4 dark:border-[#32322E] dark:bg-[#141413]">
+              <div className="rounded-xl border border-dashed border-[#CBD5E1] bg-[#F8FAFC] p-4 dark:border-[#1F2937] dark:bg-[#0B1120]">
                 <label className="flex cursor-pointer flex-col items-center gap-2 text-center">
-                  <FileUp className="h-6 w-6 text-[#64615A] dark:text-[#A3A199]" />
-                  <span className="text-xs font-medium text-[#1C1B18] dark:text-[#F4F4F0]">
+                  <FileUp className="h-6 w-6 text-[#64748B] dark:text-[#94A3B8]" />
+                  <span className="text-xs font-medium text-[#0F172A] dark:text-[#F1F5F9]">
                     Seleccionar archivo de respaldo (.json)
                   </span>
-                  <span className="text-[11px] text-[#64615A] dark:text-[#A3A199]">
+                  <span className="text-[11px] text-[#64748B] dark:text-[#94A3B8]">
                     O pega el contenido JSON copiado en el recuadro inferior
                   </span>
                   <input
@@ -411,7 +411,7 @@ export const BackupModal: React.FC<BackupModalProps> = ({
               <div>
                 <label
                   htmlFor="restore-json-text"
-                  className="block text-xs font-medium text-[#64615A] dark:text-[#A3A199]"
+                  className="block text-xs font-medium text-[#64748B] dark:text-[#94A3B8]"
                 >
                   Contenido JSON del respaldo a restaurar
                 </label>
@@ -425,22 +425,22 @@ export const BackupModal: React.FC<BackupModalProps> = ({
                     setRawRestoreText(e.target.value);
                   }}
                   placeholder='{"format": "termopuerto-backup-v1", "records": [...]}'
-                  className="mt-1.5 w-full rounded-xl border border-[#E5E2DC] bg-[#F6F5F2] p-3 font-mono text-[11px] text-[#1C1B18] outline-none focus:border-[#1C1B18] dark:border-[#32322E] dark:bg-[#141413] dark:text-[#F4F4F0]"
+                  className="mt-1.5 w-full rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] p-3 font-mono text-[11px] text-[#0F172A] outline-none focus:border-[#0F172A] dark:border-[#1F2937] dark:bg-[#0B1120] dark:text-[#F1F5F9]"
                 />
                 {parsedRestore.parseError && (
-                  <p className="mt-1.5 text-xs text-[#9C3B22] dark:text-[#E07A5F]">
+                  <p className="mt-1.5 text-xs text-[#B91C1C] dark:text-[#EF4444]">
                     {parsedRestore.parseError}
                   </p>
                 )}
               </div>
 
               {restoreStats && (
-                <div className="space-y-3 rounded-xl border border-[#E5E2DC] bg-[#F6F5F2] p-4 text-xs dark:border-[#32322E] dark:bg-[#141413]">
-                  <div className="flex items-center gap-2 font-semibold text-[#1C1B18] dark:text-[#F4F4F0]">
-                    <ShieldCheck className="h-4 w-4 text-[#9CB380]" />
+                <div className="space-y-3 rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] p-4 text-xs dark:border-[#1F2937] dark:bg-[#0B1120]">
+                  <div className="flex items-center gap-2 font-semibold text-[#0F172A] dark:text-[#F1F5F9]">
+                    <ShieldCheck className="h-4 w-4 text-[#22C55E]" />
                     <span>Respaldo validado</span>
                   </div>
-                  <p className="text-[#43403A] dark:text-[#D5D2CA]">
+                  <p className="text-[#334155] dark:text-[#CBD5E1]">
                     <strong className="font-mono">{restoreStats.total}</strong> medición(es) válida(s):{' '}
                     <strong className="font-mono">{restoreStats.newCount}</strong> nueva(s) ·{' '}
                     <strong className="font-mono">{restoreStats.existingCount}</strong> ya existente(s)
@@ -448,7 +448,7 @@ export const BackupModal: React.FC<BackupModalProps> = ({
                   </p>
 
                   <div className="space-y-1.5 pt-1">
-                    <span className="block text-[11px] font-medium text-[#64615A] dark:text-[#A3A199]">
+                    <span className="block text-[11px] font-medium text-[#64748B] dark:text-[#94A3B8]">
                       Modo de restauración
                     </span>
                     <label className="flex cursor-pointer items-center gap-2">
@@ -457,7 +457,7 @@ export const BackupModal: React.FC<BackupModalProps> = ({
                         name="restore-mode"
                         checked={restoreMode === 'missing_only'}
                         onChange={() => setRestoreMode('missing_only')}
-                        className="accent-[#1C1B18]"
+                        className="accent-[#0F172A]"
                       />
                       <span>Solo agregar registros faltantes (sin modificar los actuales)</span>
                     </label>
@@ -467,18 +467,18 @@ export const BackupModal: React.FC<BackupModalProps> = ({
                         name="restore-mode"
                         checked={restoreMode === 'merge'}
                         onChange={() => setRestoreMode('merge')}
-                        className="accent-[#1C1B18]"
+                        className="accent-[#0F172A]"
                       />
                       <span>Combinar y actualizar registros con el mismo ID</span>
                     </label>
                     {!isFirestoreActive && (
-                      <label className="flex cursor-pointer items-center gap-2 text-[#9C3B22] dark:text-[#E07A5F]">
+                      <label className="flex cursor-pointer items-center gap-2 text-[#B91C1C] dark:text-[#EF4444]">
                         <input
                           type="radio"
                           name="restore-mode"
                           checked={restoreMode === 'replace'}
                           onChange={() => setRestoreMode('replace')}
-                          className="accent-[#9C3B22]"
+                          className="accent-[#B91C1C]"
                         />
                         <span>Reemplazar toda la base local con este respaldo</span>
                       </label>
@@ -491,7 +491,7 @@ export const BackupModal: React.FC<BackupModalProps> = ({
                 <button
                   type="button"
                   onClick={onClose}
-                  className="rounded-xl border border-[#E5E2DC] bg-white px-4 py-2 text-xs font-medium text-[#1C1B18] hover:bg-[#F6F5F2] dark:border-[#32322E] dark:bg-[#141413] dark:text-[#F4F4F0]"
+                  className="rounded-xl border border-[#E2E8F0] bg-white px-4 py-2 text-xs font-medium text-[#0F172A] hover:bg-[#F8FAFC] dark:border-[#1F2937] dark:bg-[#0B1120] dark:text-[#F1F5F9]"
                 >
                   Cerrar
                 </button>
@@ -499,7 +499,7 @@ export const BackupModal: React.FC<BackupModalProps> = ({
                   type="button"
                   disabled={!restoreStats || restoring}
                   onClick={handleConfirmRestore}
-                  className="rounded-xl bg-[#1C1B18] px-4 py-2 text-xs font-medium text-[#F6F5F2] transition-colors hover:bg-[#33312C] disabled:opacity-40 dark:bg-[#F4F4F0] dark:text-[#141413] dark:hover:bg-[#E0DFDA]"
+                  className="rounded-xl bg-[#0F172A] px-4 py-2 text-xs font-medium text-[#F8FAFC] transition-colors hover:bg-[#1E293B] disabled:opacity-40 dark:bg-[#F1F5F9] dark:text-[#0B1120] dark:hover:bg-[#E2E8F0]"
                 >
                   {restoring ? 'Restaurando...' : 'Aplicar Restauración'}
                 </button>

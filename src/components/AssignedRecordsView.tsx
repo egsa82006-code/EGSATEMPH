@@ -185,12 +185,12 @@ export const AssignedRecordsView: React.FC<AssignedRecordsViewProps> = ({
   return (
     <div className="space-y-6">
       {/* Header */}
-      <div className="flex flex-wrap items-end justify-between gap-4 border-b border-[#E5E2DC] pb-5 dark:border-[#32322E]">
+      <div className="flex flex-wrap items-end justify-between gap-4 border-b border-[#E2E8F0] pb-5 dark:border-[#1F2937]">
         <div>
-          <h1 className="font-display text-2xl font-semibold tracking-tight text-[#1C1B18] dark:text-[#F4F4F0]">
+          <h1 className="font-display text-2xl font-semibold tracking-tight text-[#0F172A] dark:text-[#F1F5F9]">
             Listado de Asignaciones Consolidadas
           </h1>
-          <p className="mt-1 text-sm text-[#64615A] dark:text-[#A3A199]">
+          <p className="mt-1 text-sm text-[#64748B] dark:text-[#94A3B8]">
             Consulte las mediciones ya vinculadas a una embarcación y regrese cualquier registro a Asignar Mediciones cuando necesite corregirlo.
           </p>
         </div>
@@ -200,7 +200,7 @@ export const AssignedRecordsView: React.FC<AssignedRecordsViewProps> = ({
             <button
               type="button"
               onClick={onOpenReturnedQueue}
-              className="inline-flex items-center gap-2 rounded-xl border border-[#D4A373]/50 bg-[#D4A373]/15 px-3.5 py-2.5 text-xs font-medium text-[#7A4E21] transition-colors hover:bg-[#D4A373]/25 dark:border-[#D4A373]/30 dark:text-[#D4A373]"
+              className="inline-flex items-center gap-2 rounded-xl border border-[#F59E0B]/50 bg-[#F59E0B]/15 px-3.5 py-2.5 text-xs font-medium text-[#B45309] transition-colors hover:bg-[#F59E0B]/25 dark:border-[#F59E0B]/30 dark:text-[#F59E0B]"
             >
               <Undo2 className="h-3.5 w-3.5" />
               <span>Ver Devueltas ({returnedCount})</span>
@@ -211,7 +211,7 @@ export const AssignedRecordsView: React.FC<AssignedRecordsViewProps> = ({
             <button
               type="button"
               onClick={handleOpenBatchReturn}
-              className="inline-flex items-center gap-2 rounded-xl bg-[#1C1B18] px-4 py-2.5 text-sm font-medium text-[#F6F5F2] transition-colors hover:bg-[#33312C] dark:bg-[#F4F4F0] dark:text-[#141413] dark:hover:bg-[#E0DFDA]"
+              className="inline-flex items-center gap-2 rounded-xl bg-[#0F172A] px-4 py-2.5 text-sm font-medium text-[#F8FAFC] transition-colors hover:bg-[#1E293B] dark:bg-[#F1F5F9] dark:text-[#0B1120] dark:hover:bg-[#E2E8F0]"
             >
               <Undo2 className="h-4 w-4" />
               <span>Regresar a Asignación ({selectedIds.length})</span>
@@ -223,9 +223,9 @@ export const AssignedRecordsView: React.FC<AssignedRecordsViewProps> = ({
       {returnSuccess && (
         <div
           role="status"
-          className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#9CB380]/50 bg-[#9CB380]/15 px-5 py-3.5 text-sm dark:border-[#9CB380]/30 dark:bg-[#9CB380]/10"
+          className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#22C55E]/50 bg-[#22C55E]/15 px-5 py-3.5 text-sm dark:border-[#22C55E]/30 dark:bg-[#22C55E]/10"
         >
-          <div className="flex items-center gap-2.5 text-[#2E4618] dark:text-[#B8CE9C]">
+          <div className="flex items-center gap-2.5 text-[#15803D] dark:text-[#4ADE80]">
             <CheckCircle2 className="h-4 w-4 shrink-0" />
             <span className="font-medium">{returnSuccess}</span>
           </div>
@@ -233,14 +233,14 @@ export const AssignedRecordsView: React.FC<AssignedRecordsViewProps> = ({
             <button
               type="button"
               onClick={onOpenReturnedQueue}
-              className="font-semibold text-[#2E4618] underline underline-offset-2 dark:text-[#B8CE9C]"
+              className="font-semibold text-[#15803D] underline underline-offset-2 dark:text-[#4ADE80]"
             >
               Ir a Devueltas
             </button>
             <button
               type="button"
               onClick={() => setReturnSuccess('')}
-              className="text-[#2E4618]/80 hover:underline dark:text-[#B8CE9C]/80"
+              className="text-[#15803D]/80 hover:underline dark:text-[#4ADE80]/80"
             >
               Cerrar
             </button>
@@ -251,19 +251,19 @@ export const AssignedRecordsView: React.FC<AssignedRecordsViewProps> = ({
       {returnError && (
         <div
           role="alert"
-          className="rounded-xl border border-[#E07A5F]/40 bg-[#E07A5F]/10 px-4 py-3 text-xs font-medium text-[#9C3B22] dark:text-[#E07A5F]"
+          className="rounded-xl border border-[#EF4444]/40 bg-[#EF4444]/10 px-4 py-3 text-xs font-medium text-[#B91C1C] dark:text-[#EF4444]"
         >
           {returnError}
         </div>
       )}
 
       {/* Filters */}
-      <section className="rounded-xl border border-[#E5E2DC] bg-white p-5 dark:border-[#32322E] dark:bg-[#20201E]">
+      <section className="rounded-xl border border-[#E2E8F0] bg-white p-5 dark:border-[#1F2937] dark:bg-[#111827]">
         <div className="flex flex-wrap items-end gap-4">
           <div className="min-w-[180px] flex-1">
             <label
               htmlFor="assign-list-vessel"
-              className="text-xs font-medium text-[#64615A] dark:text-[#A3A199]"
+              className="text-xs font-medium text-[#64748B] dark:text-[#94A3B8]"
             >
               Barco
             </label>
@@ -275,7 +275,7 @@ export const AssignedRecordsView: React.FC<AssignedRecordsViewProps> = ({
                 setCurrentPage(1);
                 setSelectedIds([]);
               }}
-              className="mt-1.5 w-full rounded-lg border border-[#E5E2DC] bg-[#F6F5F2] px-3 py-2 text-sm text-[#1C1B18] outline-none focus:border-[#1C1B18] dark:border-[#32322E] dark:bg-[#141413] dark:text-[#F4F4F0]"
+              className="mt-1.5 w-full rounded-lg border border-[#E2E8F0] bg-[#F8FAFC] px-3 py-2 text-sm text-[#0F172A] outline-none focus:border-[#0F172A] dark:border-[#1F2937] dark:bg-[#0B1120] dark:text-[#F1F5F9]"
             >
               <option value="Todos">Todos los barcos</option>
               {vessels.map((v) => (
@@ -287,10 +287,10 @@ export const AssignedRecordsView: React.FC<AssignedRecordsViewProps> = ({
           </div>
 
           <div className="min-w-[260px] flex-2">
-            <span className="block text-xs font-medium text-[#64615A] dark:text-[#A3A199]">
+            <span className="block text-xs font-medium text-[#64748B] dark:text-[#94A3B8]">
               Ubicación
             </span>
-            <div className="mt-1.5 flex flex-wrap gap-1 rounded-lg border border-[#E5E2DC] bg-[#F6F5F2] p-1 dark:border-[#32322E] dark:bg-[#141413]">
+            <div className="mt-1.5 flex flex-wrap gap-1 rounded-lg border border-[#E2E8F0] bg-[#F8FAFC] p-1 dark:border-[#1F2937] dark:bg-[#0B1120]">
               {(['Todos', ...LOCATION_POINTS] as const).map((loc) => {
                 const active = locationFilter === loc;
                 return (
@@ -304,8 +304,8 @@ export const AssignedRecordsView: React.FC<AssignedRecordsViewProps> = ({
                     }}
                     className={`rounded-md px-2.5 py-1.5 text-xs font-medium whitespace-nowrap transition-colors ${
                       active
-                        ? 'bg-white text-[#1C1B18] shadow-xs dark:bg-[#2A2A27] dark:text-[#F4F4F0]'
-                        : 'text-[#64615A] hover:text-[#1C1B18] dark:text-[#A3A199] dark:hover:text-[#F4F4F0]'
+                        ? 'bg-white text-[#0F172A] shadow-xs dark:bg-[#1E293B] dark:text-[#F1F5F9]'
+                        : 'text-[#64748B] hover:text-[#0F172A] dark:text-[#94A3B8] dark:hover:text-[#F1F5F9]'
                     }`}
                   >
                     {loc}
@@ -318,7 +318,7 @@ export const AssignedRecordsView: React.FC<AssignedRecordsViewProps> = ({
           <div>
             <label
               htmlFor="assign-list-from"
-              className="text-xs font-medium text-[#64615A] dark:text-[#A3A199]"
+              className="text-xs font-medium text-[#64748B] dark:text-[#94A3B8]"
             >
               Desde
             </label>
@@ -330,14 +330,14 @@ export const AssignedRecordsView: React.FC<AssignedRecordsViewProps> = ({
                 setDateFrom(e.target.value);
                 setCurrentPage(1);
               }}
-              className="mt-1.5 block rounded-lg border border-[#E5E2DC] bg-[#F6F5F2] px-3 py-2 font-mono text-xs text-[#1C1B18] outline-none focus:border-[#1C1B18] dark:border-[#32322E] dark:bg-[#141413] dark:text-[#F4F4F0]"
+              className="mt-1.5 block rounded-lg border border-[#E2E8F0] bg-[#F8FAFC] px-3 py-2 font-mono text-xs text-[#0F172A] outline-none focus:border-[#0F172A] dark:border-[#1F2937] dark:bg-[#0B1120] dark:text-[#F1F5F9]"
             />
           </div>
 
           <div>
             <label
               htmlFor="assign-list-to"
-              className="text-xs font-medium text-[#64615A] dark:text-[#A3A199]"
+              className="text-xs font-medium text-[#64748B] dark:text-[#94A3B8]"
             >
               Hasta
             </label>
@@ -349,14 +349,14 @@ export const AssignedRecordsView: React.FC<AssignedRecordsViewProps> = ({
                 setDateTo(e.target.value);
                 setCurrentPage(1);
               }}
-              className="mt-1.5 block rounded-lg border border-[#E5E2DC] bg-[#F6F5F2] px-3 py-2 font-mono text-xs text-[#1C1B18] outline-none focus:border-[#1C1B18] dark:border-[#32322E] dark:bg-[#141413] dark:text-[#F4F4F0]"
+              className="mt-1.5 block rounded-lg border border-[#E2E8F0] bg-[#F8FAFC] px-3 py-2 font-mono text-xs text-[#0F172A] outline-none focus:border-[#0F172A] dark:border-[#1F2937] dark:bg-[#0B1120] dark:text-[#F1F5F9]"
             />
           </div>
 
           <button
             type="button"
             onClick={handleResetFilters}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-[#E5E2DC] bg-white px-3 py-2 text-xs font-medium text-[#64615A] transition-colors hover:bg-[#F6F5F2] hover:text-[#1C1B18] dark:border-[#32322E] dark:bg-[#20201E] dark:text-[#A3A199] dark:hover:bg-[#2A2A27] dark:hover:text-[#F4F4F0]"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-[#E2E8F0] bg-white px-3 py-2 text-xs font-medium text-[#64748B] transition-colors hover:bg-[#F8FAFC] hover:text-[#0F172A] dark:border-[#1F2937] dark:bg-[#111827] dark:text-[#94A3B8] dark:hover:bg-[#1E293B] dark:hover:text-[#F1F5F9]"
           >
             <RotateCcw className="h-3.5 w-3.5" />
             <span>Limpiar</span>
@@ -365,19 +365,19 @@ export const AssignedRecordsView: React.FC<AssignedRecordsViewProps> = ({
       </section>
 
       {/* Consolidated Assignments Table */}
-      <section className="rounded-xl border border-[#E5E2DC] bg-white dark:border-[#32322E] dark:bg-[#20201E]">
-        <div className="flex flex-wrap items-center justify-between gap-4 border-b border-[#E5E2DC] p-5 dark:border-[#32322E]">
+      <section className="rounded-xl border border-[#E2E8F0] bg-white dark:border-[#1F2937] dark:bg-[#111827]">
+        <div className="flex flex-wrap items-center justify-between gap-4 border-b border-[#E2E8F0] p-5 dark:border-[#1F2937]">
           <div>
-            <h2 className="font-display text-base font-semibold text-[#1C1B18] dark:text-[#F4F4F0]">
+            <h2 className="font-display text-base font-semibold text-[#0F172A] dark:text-[#F1F5F9]">
               Asignaciones Activas ({filteredRecords.length})
             </h2>
-            <p className="mt-0.5 text-xs text-[#64615A] dark:text-[#A3A199]">
+            <p className="mt-0.5 text-xs text-[#64748B] dark:text-[#94A3B8]">
               Seleccione una o varias filas para regresarlas a Asignar Mediciones → Devueltas
             </p>
           </div>
 
           <div className="relative w-full sm:w-72">
-            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#64615A] dark:text-[#A3A199]" />
+            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#64748B] dark:text-[#94A3B8]" />
             <input
               type="search"
               value={searchQuery}
@@ -386,7 +386,7 @@ export const AssignedRecordsView: React.FC<AssignedRecordsViewProps> = ({
                 setCurrentPage(1);
               }}
               placeholder="Buscar ID, barco u observación..."
-              className="w-full rounded-lg border border-[#E5E2DC] bg-[#F6F5F2] py-2 pl-9 pr-3 text-sm text-[#1C1B18] outline-none focus:border-[#1C1B18] dark:border-[#32322E] dark:bg-[#141413] dark:text-[#F4F4F0]"
+              className="w-full rounded-lg border border-[#E2E8F0] bg-[#F8FAFC] py-2 pl-9 pr-3 text-sm text-[#0F172A] outline-none focus:border-[#0F172A] dark:border-[#1F2937] dark:bg-[#0B1120] dark:text-[#F1F5F9]"
             />
           </div>
         </div>
@@ -396,18 +396,18 @@ export const AssignedRecordsView: React.FC<AssignedRecordsViewProps> = ({
             {[1, 2, 3, 4].map((row) => (
               <div
                 key={row}
-                className="h-10 w-full animate-pulse rounded-lg bg-[#F6F5F2] dark:bg-[#141413]"
+                className="h-10 w-full animate-pulse rounded-lg bg-[#F8FAFC] dark:bg-[#0B1120]"
               />
             ))}
           </div>
         ) : paginatedRecords.length === 0 ? (
           <div className="flex flex-col items-center justify-center px-6 py-12 text-center">
-            <p className="text-sm font-medium text-[#1C1B18] dark:text-[#F4F4F0]">
+            <p className="text-sm font-medium text-[#0F172A] dark:text-[#F1F5F9]">
               {assignedRecords.length === 0
                 ? 'Aún no hay mediciones asignadas a embarcaciones.'
                 : 'No hay asignaciones que coincidan con los filtros aplicados.'}
             </p>
-            <p className="mt-1 text-xs text-[#64615A] dark:text-[#A3A199]">
+            <p className="mt-1 text-xs text-[#64748B] dark:text-[#94A3B8]">
               {assignedRecords.length === 0
                 ? 'Asigne lecturas pendientes desde la pestaña Asignar Mediciones.'
                 : 'Ajuste los filtros superiores para ver otras asignaciones.'}
@@ -416,7 +416,7 @@ export const AssignedRecordsView: React.FC<AssignedRecordsViewProps> = ({
               <button
                 type="button"
                 onClick={handleResetFilters}
-                className="mt-4 rounded-lg border border-[#E5E2DC] bg-white px-4 py-2 text-xs font-medium text-[#1C1B18] hover:bg-[#F6F5F2] dark:border-[#32322E] dark:bg-[#20201E] dark:text-[#F4F4F0]"
+                className="mt-4 rounded-lg border border-[#E2E8F0] bg-white px-4 py-2 text-xs font-medium text-[#0F172A] hover:bg-[#F8FAFC] dark:border-[#1F2937] dark:bg-[#111827] dark:text-[#F1F5F9]"
               >
                 Limpiar Filtros
               </button>
@@ -427,16 +427,16 @@ export const AssignedRecordsView: React.FC<AssignedRecordsViewProps> = ({
             <div className="overflow-x-auto">
               <table className="w-full border-collapse text-left text-sm">
                 <thead>
-                  <tr className="border-b border-[#E5E2DC] bg-[#FAF9F6] text-xs font-medium text-[#64615A] dark:border-[#32322E] dark:bg-[#191917] dark:text-[#A3A199]">
+                  <tr className="border-b border-[#E2E8F0] bg-[#F8FAFC] text-xs font-medium text-[#64748B] dark:border-[#1F2937] dark:bg-[#0F172A] dark:text-[#94A3B8]">
                     <th className="w-10 px-3 py-3">
                       <button
                         type="button"
                         onClick={toggleSelectPage}
-                        className="flex items-center justify-center text-[#64615A] hover:text-[#1C1B18] dark:text-[#A3A199] dark:hover:text-[#F4F4F0]"
+                        className="flex items-center justify-center text-[#64748B] hover:text-[#0F172A] dark:text-[#94A3B8] dark:hover:text-[#F1F5F9]"
                         aria-label="Seleccionar todas las filas de esta página"
                       >
                         {allPageSelected ? (
-                          <CheckSquare className="h-4 w-4 text-[#1C1B18] dark:text-[#F4F4F0]" />
+                          <CheckSquare className="h-4 w-4 text-[#0F172A] dark:text-[#F1F5F9]" />
                         ) : (
                           <Square className="h-4 w-4" />
                         )}
@@ -454,7 +454,7 @@ export const AssignedRecordsView: React.FC<AssignedRecordsViewProps> = ({
                     <th className="px-3 py-3 text-right whitespace-nowrap">Acciones</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-[#E5E2DC] dark:divide-[#32322E]">
+                <tbody className="divide-y divide-[#E2E8F0] dark:divide-[#1F2937]">
                   {paginatedRecords.map((r) => {
                     const checked = selectedIds.includes(r.id);
                     return (
@@ -462,8 +462,8 @@ export const AssignedRecordsView: React.FC<AssignedRecordsViewProps> = ({
                         key={r.id}
                         className={`transition-colors ${
                           checked
-                            ? 'bg-[#F6F5F2] dark:bg-[#272724]'
-                            : 'hover:bg-[#FAF9F6] dark:hover:bg-[#252522]'
+                            ? 'bg-[#F8FAFC] dark:bg-[#162033]'
+                            : 'hover:bg-[#F8FAFC] dark:hover:bg-[#162033]'
                         }`}
                       >
                         <td className="px-3 py-3">
@@ -474,34 +474,34 @@ export const AssignedRecordsView: React.FC<AssignedRecordsViewProps> = ({
                             aria-label={`Seleccionar ${r.id}`}
                           >
                             {checked ? (
-                              <CheckSquare className="h-4 w-4 text-[#1C1B18] dark:text-[#F4F4F0]" />
+                              <CheckSquare className="h-4 w-4 text-[#0F172A] dark:text-[#F1F5F9]" />
                             ) : (
-                              <Square className="h-4 w-4 text-[#A3A199]" />
+                              <Square className="h-4 w-4 text-[#94A3B8]" />
                             )}
                           </button>
                         </td>
-                        <td className="px-3 py-3 font-mono text-xs font-medium whitespace-nowrap text-[#1C1B18] dark:text-[#F4F4F0]">
+                        <td className="px-3 py-3 font-mono text-xs font-medium whitespace-nowrap text-[#0F172A] dark:text-[#F1F5F9]">
                           {r.id}
                         </td>
-                        <td className="px-3 py-3 font-mono text-xs whitespace-nowrap text-[#64615A] dark:text-[#A3A199]">
+                        <td className="px-3 py-3 font-mono text-xs whitespace-nowrap text-[#64748B] dark:text-[#94A3B8]">
                           {r.fecha}
                         </td>
-                        <td className="px-3 py-3 font-mono text-xs whitespace-nowrap text-[#64615A] dark:text-[#A3A199]">
+                        <td className="px-3 py-3 font-mono text-xs whitespace-nowrap text-[#64748B] dark:text-[#94A3B8]">
                           {r.hora}
                         </td>
-                        <td className="px-3 py-3 font-medium whitespace-nowrap text-[#1C1B18] dark:text-[#F4F4F0]">
+                        <td className="px-3 py-3 font-medium whitespace-nowrap text-[#0F172A] dark:text-[#F1F5F9]">
                           {r.barco}
                         </td>
                         <td className="px-3 py-3 whitespace-nowrap">
                           <LocationLabel location={r.ubicacion} />
                         </td>
-                        <td className="px-3 py-3 text-right font-mono text-xs font-medium whitespace-nowrap text-[#1C1B18] dark:text-[#F4F4F0]">
+                        <td className="px-3 py-3 text-right font-mono text-xs font-medium whitespace-nowrap text-[#0F172A] dark:text-[#F1F5F9]">
                           {r.temperatura.toFixed(1)} {r.unidadTemp}
                         </td>
-                        <td className="px-3 py-3 text-right font-mono text-xs font-medium whitespace-nowrap text-[#1C1B18] dark:text-[#F4F4F0]">
+                        <td className="px-3 py-3 text-right font-mono text-xs font-medium whitespace-nowrap text-[#0F172A] dark:text-[#F1F5F9]">
                           {r.humedad.toFixed(1)}%
                         </td>
-                        <td className="max-w-[200px] truncate px-3 py-3 text-xs text-[#64615A] dark:text-[#A3A199]">
+                        <td className="max-w-[200px] truncate px-3 py-3 text-xs text-[#64748B] dark:text-[#94A3B8]">
                           {r.observaciones || '—'}
                         </td>
                         <td className="px-3 py-3 whitespace-nowrap">
@@ -516,7 +516,7 @@ export const AssignedRecordsView: React.FC<AssignedRecordsViewProps> = ({
                                 setReturningRecords([r]);
                               }}
                               title="Regresar a Asignar Mediciones"
-                              className="inline-flex items-center gap-1 rounded-md border border-[#D4A373]/50 bg-[#D4A373]/10 px-2 py-1 text-xs font-medium text-[#7A4E21] transition-colors hover:bg-[#D4A373]/25 dark:border-[#D4A373]/30 dark:text-[#D4A373]"
+                              className="inline-flex items-center gap-1 rounded-md border border-[#F59E0B]/50 bg-[#F59E0B]/10 px-2 py-1 text-xs font-medium text-[#B45309] transition-colors hover:bg-[#F59E0B]/25 dark:border-[#F59E0B]/30 dark:text-[#F59E0B]"
                               aria-label={`Regresar ${r.id} a asignación`}
                             >
                               <Undo2 className="h-3 w-3" />
@@ -525,7 +525,7 @@ export const AssignedRecordsView: React.FC<AssignedRecordsViewProps> = ({
                             <button
                               type="button"
                               onClick={() => setEditingRecord(r)}
-                              className="rounded-md p-1.5 text-[#64615A] transition-colors hover:bg-[#F6F5F2] hover:text-[#1C1B18] dark:text-[#A3A199] dark:hover:bg-[#2A2A27] dark:hover:text-[#F4F4F0]"
+                              className="rounded-md p-1.5 text-[#64748B] transition-colors hover:bg-[#F8FAFC] hover:text-[#0F172A] dark:text-[#94A3B8] dark:hover:bg-[#1E293B] dark:hover:text-[#F1F5F9]"
                               aria-label={`Editar ${r.id}`}
                               title="Editar"
                             >
@@ -534,7 +534,7 @@ export const AssignedRecordsView: React.FC<AssignedRecordsViewProps> = ({
                             <button
                               type="button"
                               onClick={() => setDeletingRecord(r)}
-                              className="rounded-md p-1.5 text-[#64615A] transition-colors hover:bg-[#E07A5F]/15 hover:text-[#9C3B22] dark:text-[#A3A199] dark:hover:text-[#E07A5F]"
+                              className="rounded-md p-1.5 text-[#64748B] transition-colors hover:bg-[#EF4444]/15 hover:text-[#B91C1C] dark:text-[#94A3B8] dark:hover:text-[#EF4444]"
                               aria-label={`Eliminar ${r.id}`}
                               title="Eliminar"
                             >
@@ -550,7 +550,7 @@ export const AssignedRecordsView: React.FC<AssignedRecordsViewProps> = ({
             </div>
 
             {/* Pagination Footer */}
-            <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[#E5E2DC] px-5 py-3.5 text-xs text-[#64615A] dark:border-[#32322E] dark:text-[#A3A199]">
+            <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[#E2E8F0] px-5 py-3.5 text-xs text-[#64748B] dark:border-[#1F2937] dark:text-[#94A3B8]">
               <span className="font-mono">
                 Mostrando {(safePage - 1) * PAGE_SIZE + 1}–
                 {Math.min(safePage * PAGE_SIZE, filteredRecords.length)} de {filteredRecords.length}
@@ -560,7 +560,7 @@ export const AssignedRecordsView: React.FC<AssignedRecordsViewProps> = ({
                   type="button"
                   disabled={safePage <= 1}
                   onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
-                  className="inline-flex items-center gap-1 rounded-md border border-[#E5E2DC] bg-white px-2.5 py-1.5 font-medium text-[#1C1B18] hover:bg-[#F6F5F2] disabled:opacity-40 dark:border-[#32322E] dark:bg-[#20201E] dark:text-[#F4F4F0]"
+                  className="inline-flex items-center gap-1 rounded-md border border-[#E2E8F0] bg-white px-2.5 py-1.5 font-medium text-[#0F172A] hover:bg-[#F8FAFC] disabled:opacity-40 dark:border-[#1F2937] dark:bg-[#111827] dark:text-[#F1F5F9]"
                 >
                   <ChevronLeft className="h-3.5 w-3.5" />
                   <span>Anterior</span>
@@ -572,7 +572,7 @@ export const AssignedRecordsView: React.FC<AssignedRecordsViewProps> = ({
                   type="button"
                   disabled={safePage >= totalPages}
                   onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
-                  className="inline-flex items-center gap-1 rounded-md border border-[#E5E2DC] bg-white px-2.5 py-1.5 font-medium text-[#1C1B18] hover:bg-[#F6F5F2] disabled:opacity-40 dark:border-[#32322E] dark:bg-[#20201E] dark:text-[#F4F4F0]"
+                  className="inline-flex items-center gap-1 rounded-md border border-[#E2E8F0] bg-white px-2.5 py-1.5 font-medium text-[#0F172A] hover:bg-[#F8FAFC] disabled:opacity-40 dark:border-[#1F2937] dark:bg-[#111827] dark:text-[#F1F5F9]"
                 >
                   <span>Siguiente</span>
                   <ChevronRight className="h-3.5 w-3.5" />

@@ -117,18 +117,18 @@ export const ChangePasswordModal: React.FC<ChangePasswordModalProps> = ({
       aria-modal="true"
       aria-labelledby="change-password-title"
     >
-      <div className="w-full max-w-md rounded-2xl border border-[#E5E2DC] bg-white p-6 shadow-lg dark:border-[#32322E] dark:bg-[#20201E]">
-        <div className="flex items-center justify-between border-b border-[#E5E2DC] pb-4 dark:border-[#32322E]">
+      <div className="w-full max-w-md rounded-2xl border border-[#E2E8F0] bg-white p-6 shadow-lg dark:border-[#1F2937] dark:bg-[#111827]">
+        <div className="flex items-center justify-between border-b border-[#E2E8F0] pb-4 dark:border-[#1F2937]">
           <div className="flex items-center gap-2.5">
-            <KeyRound className="h-4 w-4 text-[#1C1B18] dark:text-[#F4F4F0]" />
+            <KeyRound className="h-4 w-4 text-[#0F172A] dark:text-[#F1F5F9]" />
             <div>
               <h3
                 id="change-password-title"
-                className="font-display text-base font-semibold text-[#1C1B18] dark:text-[#F4F4F0]"
+                className="font-display text-base font-semibold text-[#0F172A] dark:text-[#F1F5F9]"
               >
                 Gestión de Contraseñas
               </h3>
-              <p className="text-xs text-[#64615A] dark:text-[#A3A199]">
+              <p className="text-xs text-[#64748B] dark:text-[#94A3B8]">
                 Perfil actual: {role === 'admin' ? 'Administrador' : 'Operativo'}
               </p>
             </div>
@@ -136,7 +136,7 @@ export const ChangePasswordModal: React.FC<ChangePasswordModalProps> = ({
           <button
             type="button"
             onClick={onClose}
-            className="rounded-lg p-1.5 text-[#64615A] hover:bg-[#F6F5F2] dark:text-[#A3A199] dark:hover:bg-[#2A2A27]"
+            className="rounded-lg p-1.5 text-[#64748B] hover:bg-[#F8FAFC] dark:text-[#94A3B8] dark:hover:bg-[#1E293B]"
             aria-label="Cerrar ventana"
           >
             <X className="h-4 w-4" />
@@ -144,7 +144,7 @@ export const ChangePasswordModal: React.FC<ChangePasswordModalProps> = ({
         </div>
 
         {role === 'admin' && (
-          <div className="mt-4 grid grid-cols-2 gap-1 rounded-lg border border-[#E5E2DC] bg-[#F6F5F2] p-1 text-xs font-medium dark:border-[#32322E] dark:bg-[#141413]">
+          <div className="mt-4 grid grid-cols-2 gap-1 rounded-lg border border-[#E2E8F0] bg-[#F8FAFC] p-1 text-xs font-medium dark:border-[#1F2937] dark:bg-[#0B1120]">
             <button
               type="button"
               onClick={() => {
@@ -153,8 +153,8 @@ export const ChangePasswordModal: React.FC<ChangePasswordModalProps> = ({
               }}
               className={`rounded-md py-1.5 transition-colors ${
                 targetTab === 'self'
-                  ? 'bg-white text-[#1C1B18] shadow-xs dark:bg-[#2A2A27] dark:text-[#F4F4F0]'
-                  : 'text-[#64615A] hover:text-[#1C1B18] dark:text-[#A3A199]'
+                  ? 'bg-white text-[#0F172A] shadow-xs dark:bg-[#1E293B] dark:text-[#F1F5F9]'
+                  : 'text-[#64748B] hover:text-[#0F172A] dark:text-[#94A3B8]'
               }`}
             >
               Mi contraseña
@@ -167,8 +167,8 @@ export const ChangePasswordModal: React.FC<ChangePasswordModalProps> = ({
               }}
               className={`rounded-md py-1.5 transition-colors ${
                 targetTab === 'operator'
-                  ? 'bg-white text-[#1C1B18] shadow-xs dark:bg-[#2A2A27] dark:text-[#F4F4F0]'
-                  : 'text-[#64615A] hover:text-[#1C1B18] dark:text-[#A3A199]'
+                  ? 'bg-white text-[#0F172A] shadow-xs dark:bg-[#1E293B] dark:text-[#F1F5F9]'
+                  : 'text-[#64748B] hover:text-[#0F172A] dark:text-[#94A3B8]'
               }`}
             >
               Clave Operativo
@@ -178,13 +178,13 @@ export const ChangePasswordModal: React.FC<ChangePasswordModalProps> = ({
 
         {targetTab === 'self' ? (
           managedByEnv ? (
-            <div className="mt-5 rounded-xl border border-[#E5E2DC] bg-[#F6F5F2] p-4 text-xs text-[#64615A] dark:border-[#32322E] dark:bg-[#141413] dark:text-[#A3A199]">
+            <div className="mt-5 rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] p-4 text-xs text-[#64748B] dark:border-[#1F2937] dark:bg-[#0B1120] dark:text-[#94A3B8]">
               La contraseña de este perfil está configurada mediante secretos de entorno en el servidor (`{role === 'admin' ? 'ADMIN_PASSCODE' : 'OPERATOR_PASSCODE'}`). Modifícala desde la configuración de secretos si deseas cambiarla.
             </div>
           ) : (
             <form onSubmit={handleSelfSubmit} className="mt-5 space-y-4">
               <div>
-                <label className="text-xs font-medium text-[#64615A] dark:text-[#A3A199]">
+                <label className="text-xs font-medium text-[#64748B] dark:text-[#94A3B8]">
                   Contraseña actual
                 </label>
                 <input
@@ -192,11 +192,11 @@ export const ChangePasswordModal: React.FC<ChangePasswordModalProps> = ({
                   required
                   value={currentPassword}
                   onChange={(e) => setCurrentPassword(e.target.value)}
-                  className="mt-1 w-full rounded-lg border border-[#E5E2DC] bg-[#F6F5F2] px-3 py-2 text-sm text-[#1C1B18] outline-none focus:border-[#1C1B18] dark:border-[#32322E] dark:bg-[#141413] dark:text-[#F4F4F0]"
+                  className="mt-1 w-full rounded-lg border border-[#E2E8F0] bg-[#F8FAFC] px-3 py-2 text-sm text-[#0F172A] outline-none focus:border-[#0F172A] dark:border-[#1F2937] dark:bg-[#0B1120] dark:text-[#F1F5F9]"
                 />
               </div>
               <div>
-                <label className="text-xs font-medium text-[#64615A] dark:text-[#A3A199]">
+                <label className="text-xs font-medium text-[#64748B] dark:text-[#94A3B8]">
                   Nueva contraseña (mín. 4 caracteres)
                 </label>
                 <input
@@ -206,11 +206,11 @@ export const ChangePasswordModal: React.FC<ChangePasswordModalProps> = ({
                   required
                   value={newPassword}
                   onChange={(e) => setNewPassword(e.target.value)}
-                  className="mt-1 w-full rounded-lg border border-[#E5E2DC] bg-[#F6F5F2] px-3 py-2 text-sm text-[#1C1B18] outline-none focus:border-[#1C1B18] dark:border-[#32322E] dark:bg-[#141413] dark:text-[#F4F4F0]"
+                  className="mt-1 w-full rounded-lg border border-[#E2E8F0] bg-[#F8FAFC] px-3 py-2 text-sm text-[#0F172A] outline-none focus:border-[#0F172A] dark:border-[#1F2937] dark:bg-[#0B1120] dark:text-[#F1F5F9]"
                 />
               </div>
               <div>
-                <label className="text-xs font-medium text-[#64615A] dark:text-[#A3A199]">
+                <label className="text-xs font-medium text-[#64748B] dark:text-[#94A3B8]">
                   Confirmar nueva contraseña
                 </label>
                 <input
@@ -220,17 +220,17 @@ export const ChangePasswordModal: React.FC<ChangePasswordModalProps> = ({
                   required
                   value={confirmPassword}
                   onChange={(e) => setConfirmPassword(e.target.value)}
-                  className="mt-1 w-full rounded-lg border border-[#E5E2DC] bg-[#F6F5F2] px-3 py-2 text-sm text-[#1C1B18] outline-none focus:border-[#1C1B18] dark:border-[#32322E] dark:bg-[#141413] dark:text-[#F4F4F0]"
+                  className="mt-1 w-full rounded-lg border border-[#E2E8F0] bg-[#F8FAFC] px-3 py-2 text-sm text-[#0F172A] outline-none focus:border-[#0F172A] dark:border-[#1F2937] dark:bg-[#0B1120] dark:text-[#F1F5F9]"
                 />
               </div>
 
               {error && (
-                <p className="text-xs font-medium text-[#9C3B22] dark:text-[#E07A5F]" role="alert">
+                <p className="text-xs font-medium text-[#B91C1C] dark:text-[#EF4444]" role="alert">
                   {error}
                 </p>
               )}
               {success && (
-                <p className="flex items-center gap-1.5 text-xs font-medium text-[#2E4618] dark:text-[#B8CE9C]" role="status">
+                <p className="flex items-center gap-1.5 text-xs font-medium text-[#15803D] dark:text-[#4ADE80]" role="status">
                   <CheckCircle2 className="h-4 w-4 shrink-0" />
                   <span>{success}</span>
                 </p>
@@ -240,14 +240,14 @@ export const ChangePasswordModal: React.FC<ChangePasswordModalProps> = ({
                 <button
                   type="button"
                   onClick={onClose}
-                  className="rounded-lg border border-[#E5E2DC] bg-white px-4 py-2 text-xs font-medium text-[#1C1B18] hover:bg-[#F6F5F2] dark:border-[#32322E] dark:bg-[#20201E] dark:text-[#F4F4F0]"
+                  className="rounded-lg border border-[#E2E8F0] bg-white px-4 py-2 text-xs font-medium text-[#0F172A] hover:bg-[#F8FAFC] dark:border-[#1F2937] dark:bg-[#111827] dark:text-[#F1F5F9]"
                 >
                   Cerrar
                 </button>
                 <button
                   type="submit"
                   disabled={saving}
-                  className="rounded-lg bg-[#1C1B18] px-4 py-2 text-xs font-medium text-[#F6F5F2] hover:bg-[#33312C] disabled:opacity-50 dark:bg-[#F4F4F0] dark:text-[#141413]"
+                  className="rounded-lg bg-[#0F172A] px-4 py-2 text-xs font-medium text-[#F8FAFC] hover:bg-[#1E293B] disabled:opacity-50 dark:bg-[#F1F5F9] dark:text-[#0B1120]"
                 >
                   {saving ? 'Guardando...' : 'Actualizar Contraseña'}
                 </button>
@@ -255,16 +255,16 @@ export const ChangePasswordModal: React.FC<ChangePasswordModalProps> = ({
             </form>
           )
         ) : operatorManagedByEnv ? (
-          <div className="mt-5 rounded-xl border border-[#E5E2DC] bg-[#F6F5F2] p-4 text-xs text-[#64615A] dark:border-[#32322E] dark:bg-[#141413] dark:text-[#A3A199]">
+          <div className="mt-5 rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] p-4 text-xs text-[#64748B] dark:border-[#1F2937] dark:bg-[#0B1120] dark:text-[#94A3B8]">
             La contraseña de Operativo está administrada por el secreto `OPERATOR_PASSCODE` en el servidor.
           </div>
         ) : (
           <form onSubmit={handleAdminResetOperator} className="mt-5 space-y-4">
-            <p className="text-xs text-[#64615A] dark:text-[#A3A199]">
+            <p className="text-xs text-[#64748B] dark:text-[#94A3B8]">
               Establece o restablece la contraseña de acceso para el personal Operativo en campo.
             </p>
             <div>
-              <label className="text-xs font-medium text-[#64615A] dark:text-[#A3A199]">
+              <label className="text-xs font-medium text-[#64748B] dark:text-[#94A3B8]">
                 Nueva contraseña de Operativo
               </label>
               <input
@@ -274,11 +274,11 @@ export const ChangePasswordModal: React.FC<ChangePasswordModalProps> = ({
                 required
                 value={operatorNewPassword}
                 onChange={(e) => setOperatorNewPassword(e.target.value)}
-                className="mt-1 w-full rounded-lg border border-[#E5E2DC] bg-[#F6F5F2] px-3 py-2 text-sm text-[#1C1B18] outline-none focus:border-[#1C1B18] dark:border-[#32322E] dark:bg-[#141413] dark:text-[#F4F4F0]"
+                className="mt-1 w-full rounded-lg border border-[#E2E8F0] bg-[#F8FAFC] px-3 py-2 text-sm text-[#0F172A] outline-none focus:border-[#0F172A] dark:border-[#1F2937] dark:bg-[#0B1120] dark:text-[#F1F5F9]"
               />
             </div>
             <div>
-              <label className="text-xs font-medium text-[#64615A] dark:text-[#A3A199]">
+              <label className="text-xs font-medium text-[#64748B] dark:text-[#94A3B8]">
                 Confirmar contraseña de Operativo
               </label>
               <input
@@ -288,17 +288,17 @@ export const ChangePasswordModal: React.FC<ChangePasswordModalProps> = ({
                 required
                 value={operatorConfirmPassword}
                 onChange={(e) => setOperatorConfirmPassword(e.target.value)}
-                className="mt-1 w-full rounded-lg border border-[#E5E2DC] bg-[#F6F5F2] px-3 py-2 text-sm text-[#1C1B18] outline-none focus:border-[#1C1B18] dark:border-[#32322E] dark:bg-[#141413] dark:text-[#F4F4F0]"
+                className="mt-1 w-full rounded-lg border border-[#E2E8F0] bg-[#F8FAFC] px-3 py-2 text-sm text-[#0F172A] outline-none focus:border-[#0F172A] dark:border-[#1F2937] dark:bg-[#0B1120] dark:text-[#F1F5F9]"
               />
             </div>
 
             {error && (
-              <p className="text-xs font-medium text-[#9C3B22] dark:text-[#E07A5F]" role="alert">
+              <p className="text-xs font-medium text-[#B91C1C] dark:text-[#EF4444]" role="alert">
                 {error}
               </p>
             )}
             {success && (
-              <p className="flex items-center gap-1.5 text-xs font-medium text-[#2E4618] dark:text-[#B8CE9C]" role="status">
+              <p className="flex items-center gap-1.5 text-xs font-medium text-[#15803D] dark:text-[#4ADE80]" role="status">
                 <CheckCircle2 className="h-4 w-4 shrink-0" />
                 <span>{success}</span>
               </p>
@@ -308,14 +308,14 @@ export const ChangePasswordModal: React.FC<ChangePasswordModalProps> = ({
               <button
                 type="button"
                 onClick={onClose}
-                className="rounded-lg border border-[#E5E2DC] bg-white px-4 py-2 text-xs font-medium text-[#1C1B18] hover:bg-[#F6F5F2] dark:border-[#32322E] dark:bg-[#20201E] dark:text-[#F4F4F0]"
+                className="rounded-lg border border-[#E2E8F0] bg-white px-4 py-2 text-xs font-medium text-[#0F172A] hover:bg-[#F8FAFC] dark:border-[#1F2937] dark:bg-[#111827] dark:text-[#F1F5F9]"
               >
                 Cerrar
               </button>
               <button
                 type="submit"
                 disabled={saving}
-                className="rounded-lg bg-[#1C1B18] px-4 py-2 text-xs font-medium text-[#F6F5F2] hover:bg-[#33312C] disabled:opacity-50 dark:bg-[#F4F4F0] dark:text-[#141413]"
+                className="rounded-lg bg-[#0F172A] px-4 py-2 text-xs font-medium text-[#F8FAFC] hover:bg-[#1E293B] disabled:opacity-50 dark:bg-[#F1F5F9] dark:text-[#0B1120]"
               >
                 {saving ? 'Guardando...' : 'Guardar Clave Operativo'}
               </button>

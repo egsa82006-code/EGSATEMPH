@@ -105,23 +105,23 @@ export const EditRecordModal: React.FC<EditRecordModalProps> = ({
       aria-modal="true"
       aria-labelledby="edit-modal-title"
     >
-      <div className="w-full max-w-lg rounded-2xl border border-[#E5E2DC] bg-white p-6 shadow-lg dark:border-[#32322E] dark:bg-[#20201E]">
-        <div className="flex items-center justify-between border-b border-[#E5E2DC] pb-4 dark:border-[#32322E]">
+      <div className="w-full max-w-lg rounded-2xl border border-[#E2E8F0] bg-white p-6 shadow-lg dark:border-[#1F2937] dark:bg-[#111827]">
+        <div className="flex items-center justify-between border-b border-[#E2E8F0] pb-4 dark:border-[#1F2937]">
           <div>
             <h3
               id="edit-modal-title"
-              className="font-display text-base font-semibold text-[#1C1B18] dark:text-[#F4F4F0]"
+              className="font-display text-base font-semibold text-[#0F172A] dark:text-[#F1F5F9]"
             >
               Editar Registro · <span className="font-mono">{record.id}</span>
             </h3>
-            <p className="mt-0.5 text-xs text-[#64615A] dark:text-[#A3A199]">
+            <p className="mt-0.5 text-xs text-[#64748B] dark:text-[#94A3B8]">
               El estado operativo se recalcula automáticamente al guardar
             </p>
           </div>
           <button
             type="button"
             onClick={onClose}
-            className="rounded-lg p-1.5 text-[#64615A] hover:bg-[#F6F5F2] dark:text-[#A3A199] dark:hover:bg-[#2A2A27]"
+            className="rounded-lg p-1.5 text-[#64748B] hover:bg-[#F8FAFC] dark:text-[#94A3B8] dark:hover:bg-[#1E293B]"
             aria-label="Cerrar editor"
           >
             <X className="h-4 w-4" />
@@ -131,7 +131,7 @@ export const EditRecordModal: React.FC<EditRecordModalProps> = ({
         <form onSubmit={handleSubmit} className="mt-5 space-y-4">
           <div className="grid grid-cols-2 gap-3">
             <div>
-              <label className="text-xs font-medium text-[#64615A] dark:text-[#A3A199]">
+              <label className="text-xs font-medium text-[#64748B] dark:text-[#94A3B8]">
                 Fecha
               </label>
               <input
@@ -139,11 +139,11 @@ export const EditRecordModal: React.FC<EditRecordModalProps> = ({
                 required
                 value={fecha}
                 onChange={(e) => setFecha(e.target.value)}
-                className="mt-1 w-full rounded-lg border border-[#E5E2DC] bg-[#F6F5F2] px-3 py-2 font-mono text-sm text-[#1C1B18] outline-none focus:border-[#1C1B18] dark:border-[#32322E] dark:bg-[#141413] dark:text-[#F4F4F0]"
+                className="mt-1 w-full rounded-lg border border-[#E2E8F0] bg-[#F8FAFC] px-3 py-2 font-mono text-sm text-[#0F172A] outline-none focus:border-[#0F172A] dark:border-[#1F2937] dark:bg-[#0B1120] dark:text-[#F1F5F9]"
               />
             </div>
             <div>
-              <label className="text-xs font-medium text-[#64615A] dark:text-[#A3A199]">
+              <label className="text-xs font-medium text-[#64748B] dark:text-[#94A3B8]">
                 Hora
               </label>
               <input
@@ -151,14 +151,14 @@ export const EditRecordModal: React.FC<EditRecordModalProps> = ({
                 required
                 value={hora}
                 onChange={(e) => setHora(e.target.value)}
-                className="mt-1 w-full rounded-lg border border-[#E5E2DC] bg-[#F6F5F2] px-3 py-2 font-mono text-sm text-[#1C1B18] outline-none focus:border-[#1C1B18] dark:border-[#32322E] dark:bg-[#141413] dark:text-[#F4F4F0]"
+                className="mt-1 w-full rounded-lg border border-[#E2E8F0] bg-[#F8FAFC] px-3 py-2 font-mono text-sm text-[#0F172A] outline-none focus:border-[#0F172A] dark:border-[#1F2937] dark:bg-[#0B1120] dark:text-[#F1F5F9]"
               />
             </div>
           </div>
 
           <div className="grid grid-cols-2 gap-3">
             <div>
-              <label className="text-xs font-medium text-[#64615A] dark:text-[#A3A199]">
+              <label className="text-xs font-medium text-[#64748B] dark:text-[#94A3B8]">
                 Barco
               </label>
               <input
@@ -166,17 +166,17 @@ export const EditRecordModal: React.FC<EditRecordModalProps> = ({
                 value={barco}
                 onChange={(e) => setBarco(e.target.value)}
                 placeholder="Sin asignar"
-                className="mt-1 w-full rounded-lg border border-[#E5E2DC] bg-[#F6F5F2] px-3 py-2 text-sm text-[#1C1B18] outline-none focus:border-[#1C1B18] dark:border-[#32322E] dark:bg-[#141413] dark:text-[#F4F4F0]"
+                className="mt-1 w-full rounded-lg border border-[#E2E8F0] bg-[#F8FAFC] px-3 py-2 text-sm text-[#0F172A] outline-none focus:border-[#0F172A] dark:border-[#1F2937] dark:bg-[#0B1120] dark:text-[#F1F5F9]"
               />
             </div>
             <div>
-              <label className="text-xs font-medium text-[#64615A] dark:text-[#A3A199]">
+              <label className="text-xs font-medium text-[#64748B] dark:text-[#94A3B8]">
                 Ubicación
               </label>
               <select
                 value={ubicacion}
                 onChange={(e) => setUbicacion(e.target.value as AssignedLocation)}
-                className="mt-1 w-full rounded-lg border border-[#E5E2DC] bg-[#F6F5F2] px-3 py-2 text-sm text-[#1C1B18] outline-none focus:border-[#1C1B18] dark:border-[#32322E] dark:bg-[#141413] dark:text-[#F4F4F0]"
+                className="mt-1 w-full rounded-lg border border-[#E2E8F0] bg-[#F8FAFC] px-3 py-2 text-sm text-[#0F172A] outline-none focus:border-[#0F172A] dark:border-[#1F2937] dark:bg-[#0B1120] dark:text-[#F1F5F9]"
               >
                 <option value="Sin asignar">Sin asignar</option>
                 {LOCATION_POINTS.map((loc) => (
@@ -190,7 +190,7 @@ export const EditRecordModal: React.FC<EditRecordModalProps> = ({
 
           <div className="grid grid-cols-2 gap-3">
             <div>
-              <label className="text-xs font-medium text-[#64615A] dark:text-[#A3A199]">
+              <label className="text-xs font-medium text-[#64748B] dark:text-[#94A3B8]">
                 Temperatura
               </label>
               <div className="mt-1 flex gap-2">
@@ -200,12 +200,12 @@ export const EditRecordModal: React.FC<EditRecordModalProps> = ({
                   required
                   value={temperatura}
                   onChange={(e) => setTemperatura(e.target.value)}
-                  className="w-full rounded-lg border border-[#E5E2DC] bg-[#F6F5F2] px-3 py-2 font-mono text-sm text-[#1C1B18] outline-none focus:border-[#1C1B18] dark:border-[#32322E] dark:bg-[#141413] dark:text-[#F4F4F0]"
+                  className="w-full rounded-lg border border-[#E2E8F0] bg-[#F8FAFC] px-3 py-2 font-mono text-sm text-[#0F172A] outline-none focus:border-[#0F172A] dark:border-[#1F2937] dark:bg-[#0B1120] dark:text-[#F1F5F9]"
                 />
                 <select
                   value={unidadTemp}
                   onChange={(e) => setUnidadTemp(e.target.value as TempUnit)}
-                  className="rounded-lg border border-[#E5E2DC] bg-[#F6F5F2] px-2.5 py-2 font-mono text-sm text-[#1C1B18] outline-none dark:border-[#32322E] dark:bg-[#141413] dark:text-[#F4F4F0]"
+                  className="rounded-lg border border-[#E2E8F0] bg-[#F8FAFC] px-2.5 py-2 font-mono text-sm text-[#0F172A] outline-none dark:border-[#1F2937] dark:bg-[#0B1120] dark:text-[#F1F5F9]"
                 >
                   <option value="°C">°C</option>
                   <option value="°F">°F</option>
@@ -213,7 +213,7 @@ export const EditRecordModal: React.FC<EditRecordModalProps> = ({
               </div>
             </div>
             <div>
-              <label className="text-xs font-medium text-[#64615A] dark:text-[#A3A199]">
+              <label className="text-xs font-medium text-[#64748B] dark:text-[#94A3B8]">
                 Humedad (%)
               </label>
               <input
@@ -224,30 +224,30 @@ export const EditRecordModal: React.FC<EditRecordModalProps> = ({
                 required
                 value={humedad}
                 onChange={(e) => setHumedad(e.target.value)}
-                className="mt-1 w-full rounded-lg border border-[#E5E2DC] bg-[#F6F5F2] px-3 py-2 font-mono text-sm text-[#1C1B18] outline-none focus:border-[#1C1B18] dark:border-[#32322E] dark:bg-[#141413] dark:text-[#F4F4F0]"
+                className="mt-1 w-full rounded-lg border border-[#E2E8F0] bg-[#F8FAFC] px-3 py-2 font-mono text-sm text-[#0F172A] outline-none focus:border-[#0F172A] dark:border-[#1F2937] dark:bg-[#0B1120] dark:text-[#F1F5F9]"
               />
             </div>
           </div>
 
           <div>
-            <label className="text-xs font-medium text-[#64615A] dark:text-[#A3A199]">
+            <label className="text-xs font-medium text-[#64748B] dark:text-[#94A3B8]">
               Observaciones
             </label>
             <textarea
               rows={2}
               value={observaciones}
               onChange={(e) => setObservaciones(e.target.value)}
-              className="mt-1 w-full resize-none rounded-lg border border-[#E5E2DC] bg-[#F6F5F2] px-3 py-2 text-sm text-[#1C1B18] outline-none focus:border-[#1C1B18] dark:border-[#32322E] dark:bg-[#141413] dark:text-[#F4F4F0]"
+              className="mt-1 w-full resize-none rounded-lg border border-[#E2E8F0] bg-[#F8FAFC] px-3 py-2 text-sm text-[#0F172A] outline-none focus:border-[#0F172A] dark:border-[#1F2937] dark:bg-[#0B1120] dark:text-[#F1F5F9]"
             />
           </div>
 
-          <div className="flex items-center justify-between rounded-lg border border-[#E5E2DC] bg-[#F6F5F2] px-3.5 py-2.5 text-xs dark:border-[#32322E] dark:bg-[#141413]">
-            <span className="text-[#64615A] dark:text-[#A3A199]">Estado resultante:</span>
+          <div className="flex items-center justify-between rounded-lg border border-[#E2E8F0] bg-[#F8FAFC] px-3.5 py-2.5 text-xs dark:border-[#1F2937] dark:bg-[#0B1120]">
+            <span className="text-[#64748B] dark:text-[#94A3B8]">Estado resultante:</span>
             <StatusLabel status={previewStatus} />
           </div>
 
           {error && (
-            <p className="text-xs font-medium text-[#9C3B22] dark:text-[#E07A5F]" role="alert">
+            <p className="text-xs font-medium text-[#B91C1C] dark:text-[#EF4444]" role="alert">
               {error}
             </p>
           )}
@@ -256,14 +256,14 @@ export const EditRecordModal: React.FC<EditRecordModalProps> = ({
             <button
               type="button"
               onClick={onClose}
-              className="rounded-lg border border-[#E5E2DC] bg-white px-4 py-2 text-sm font-medium text-[#1C1B18] hover:bg-[#F6F5F2] dark:border-[#32322E] dark:bg-[#20201E] dark:text-[#F4F4F0] dark:hover:bg-[#2A2A27]"
+              className="rounded-lg border border-[#E2E8F0] bg-white px-4 py-2 text-sm font-medium text-[#0F172A] hover:bg-[#F8FAFC] dark:border-[#1F2937] dark:bg-[#111827] dark:text-[#F1F5F9] dark:hover:bg-[#1E293B]"
             >
               Cancelar
             </button>
             <button
               type="submit"
               disabled={saving}
-              className="rounded-lg bg-[#1C1B18] px-4 py-2 text-sm font-medium text-[#F6F5F2] hover:bg-[#33312C] disabled:opacity-50 dark:bg-[#F4F4F0] dark:text-[#141413] dark:hover:bg-[#E0DFDA]"
+              className="rounded-lg bg-[#0F172A] px-4 py-2 text-sm font-medium text-[#F8FAFC] hover:bg-[#1E293B] disabled:opacity-50 dark:bg-[#F1F5F9] dark:text-[#0B1120] dark:hover:bg-[#E2E8F0]"
             >
               {saving ? 'Guardando...' : 'Guardar Cambios'}
             </button>

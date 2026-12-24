@@ -5,8 +5,33 @@
 
 import React, { Suspense, lazy, useCallback, useEffect, useMemo, useState } from 'react';
 import { User } from 'firebase/auth';
-import { AlertCircle, Database, KeyRound, LogOut, Moon, Sun, UploadCloud } from 'lucide-react';
-import { InspectionRecord, LocationPoint, UserRole } from './types/inventory';
+import {
+  AlertCircle,
+  Calendar,
+  Camera,
+  CheckSquare,
+  Database,
+  FileText,
+  HardDrive,
+  KeyRound,
+  LayoutDashboard,
+  ListChecks,
+  LogOut,
+  Menu,
+  Moon,
+  Plus,
+  Sun,
+  Thermometer,
+  UploadCloud,
+  X,
+} from 'lucide-react';
+import {
+  InspectionRecord,
+  LocationPoint,
+  UserRole,
+  isRecordReturned,
+  isRecordUnassigned,
+} from './types/inventory';
 import { PinLoginScreen } from './components/PinLoginScreen';
 import { OperatorCaptureView } from './components/OperatorCaptureView';
 import { GoogleSignInButton } from './components/GoogleSignInButton';
@@ -64,7 +89,8 @@ export default function App() {
     filter: 'pending',
     key: 0,
   });
-  const [isDark, setIsDark] = useState<boolean>(false);
+  const [isDark, setIsDark] = useState<boolean>(true);
+  const [sidebarOpen, setSidebarOpen] = useState<boolean>(false);
   const [reportSeed, setReportSeed] = useState<{
     vessel: string;
     dateFrom: string;
@@ -173,6 +199,12 @@ export default function App() {
     const existing = new Set(records.map((r) => r.id));
     return localRecordsSnapshot.filter((r) => !existing.has(r.id));
   }, [isFirestoreActive, role, localRecordsSnapshot, records]);
+
+  const queueCounts = useMemo(() => {
+    const pending = records.filter((r) => isRecordUnassigned(r) && !isRecordReturned(r)).length;
+    const returned = records.filter((r) => isRecordReturned(r)).length;
+    return { pending, returned, total: pending + returned };
+  }, [records]);
 
   const handleLogin = (loggedRole: UserRole, meta: { managedByEnv: boolean }) => {
     setRole(loggedRole);
@@ -436,218 +468,332 @@ export default function App() {
     );
   }
 
+  const navItems: Array<{
+    id: AdminTab;
+    label: string;
+    icon: React.ComponentType<{ className?: string }>;
+    badge?: number;
+    onSelect: () => void;
+  }> = [
+    {
+      id: 'dashboard',
+      label: 'Dashboard',
+      icon: LayoutDashboard,
+      onSelect: () => setAdminTab('dashboard'),
+    },
+    {
+      id: 'assign',
+      label: 'Asignar Mediciones',
+      icon: CheckSquare,
+      badge: queueCounts.total > 0 ? queueCounts.total : undefined,
+      onSelect: () => openAssignmentTab('pending'),
+    },
+    {
+      id: 'assignments',
+      label: 'Asignaciones',
+      icon: ListChecks,
+      onSelect: () => setAdminTab('assignments'),
+    },
+    {
+      id: 'capture',
+      label: 'Nueva Captura',
+      icon: Camera,
+      onSelect: () => setAdminTab('capture'),
+    },
+    {
+      id: 'reports',
+      label: 'Reportes PDF',
+      icon: FileText,
+      onSelect: () => setAdminTab('reports'),
+    },
+    {
+      id: 'workspace',
+      label: 'Sheets y Calendar',
+      icon: Calendar,
+      onSelect: () => setAdminTab('workspace'),
+    },
+  ];
+
+  const activeNavTitle =
+    role === 'operator'
+      ? 'Registro de Campo'
+      : navItems.find((item) => item.id === adminTab)?.label ?? 'Dashboard';
+
   return (
-    <div className="min-h-screen bg-[#F6F5F2] text-[#1C1B18] transition-colors dark:bg-[#141413] dark:text-[#F4F4F0]">
-      {/* Strict 3-zone Top Navigation Bar */}
-      <header className="no-print sticky top-0 z-30 border-b border-[#E5E2DC] bg-[#F6F5F2]/95 backdrop-blur-xs dark:border-[#32322E] dark:bg-[#141413]/95">
-        <div className="mx-auto flex max-w-7xl items-center justify-between gap-8 px-4 py-3.5 sm:px-6 lg:px-8">
-          {/* Zone 1: Single-line Brand Title */}
-          <span className="font-display text-lg font-bold tracking-tight whitespace-nowrap shrink-0 text-[#1C1B18] dark:text-[#F4F4F0]">
-            TermoPuerto
-          </span>
+    <div className="flex min-h-screen bg-[#F1F5F9] text-[#0F172A] transition-colors dark:bg-[#0B1120] dark:text-[#F1F5F9]">
+      {/* Mobile Sidebar Backdrop */}
+      {role === 'admin' && sidebarOpen && (
+        <div
+          className="no-print fixed inset-0 z-40 bg-black/60 backdrop-blur-xs lg:hidden"
+          onClick={() => setSidebarOpen(false)}
+        />
+      )}
 
-          {/* Zone 2: Role-specific Navigation (Strictly hidden for Operator) */}
-          {role === 'admin' ? (
-            <nav
-              aria-label="Navegación principal"
-              className="flex items-center gap-6 overflow-x-auto text-sm font-medium"
-            >
-              <button
-                type="button"
-                onClick={() => setAdminTab('dashboard')}
-                className={`whitespace-nowrap shrink-0 border-b-2 py-1 transition-colors ${
-                  adminTab === 'dashboard'
-                    ? 'border-[#1C1B18] text-[#1C1B18] dark:border-[#F4F4F0] dark:text-[#F4F4F0]'
-                    : 'border-transparent text-[#64615A] hover:text-[#1C1B18] dark:text-[#A3A199] dark:hover:text-[#F4F4F0]'
-                }`}
-              >
-                Dashboard
-              </button>
-              <button
-                type="button"
-                onClick={() => openAssignmentTab('pending')}
-                className={`whitespace-nowrap shrink-0 border-b-2 py-1 transition-colors ${
-                  adminTab === 'assign'
-                    ? 'border-[#1C1B18] text-[#1C1B18] dark:border-[#F4F4F0] dark:text-[#F4F4F0]'
-                    : 'border-transparent text-[#64615A] hover:text-[#1C1B18] dark:text-[#A3A199] dark:hover:text-[#F4F4F0]'
-                }`}
-              >
-                Asignar Mediciones
-              </button>
-              <button
-                type="button"
-                onClick={() => setAdminTab('assignments')}
-                className={`whitespace-nowrap shrink-0 border-b-2 py-1 transition-colors ${
-                  adminTab === 'assignments'
-                    ? 'border-[#1C1B18] text-[#1C1B18] dark:border-[#F4F4F0] dark:text-[#F4F4F0]'
-                    : 'border-transparent text-[#64615A] hover:text-[#1C1B18] dark:text-[#A3A199] dark:hover:text-[#F4F4F0]'
-                }`}
-              >
-                Asignaciones
-              </button>
-              <button
-                type="button"
-                onClick={() => setAdminTab('capture')}
-                className={`whitespace-nowrap shrink-0 border-b-2 py-1 transition-colors ${
-                  adminTab === 'capture'
-                    ? 'border-[#1C1B18] text-[#1C1B18] dark:border-[#F4F4F0] dark:text-[#F4F4F0]'
-                    : 'border-transparent text-[#64615A] hover:text-[#1C1B18] dark:text-[#A3A199] dark:hover:text-[#F4F4F0]'
-                }`}
-              >
-                Nueva Captura
-              </button>
-              <button
-                type="button"
-                onClick={() => setAdminTab('reports')}
-                className={`whitespace-nowrap shrink-0 border-b-2 py-1 transition-colors ${
-                  adminTab === 'reports'
-                    ? 'border-[#1C1B18] text-[#1C1B18] dark:border-[#F4F4F0] dark:text-[#F4F4F0]'
-                    : 'border-transparent text-[#64615A] hover:text-[#1C1B18] dark:text-[#A3A199] dark:hover:text-[#F4F4F0]'
-                }`}
-              >
-                Reportes PDF
-              </button>
-              <button
-                type="button"
-                onClick={() => setAdminTab('workspace')}
-                className={`whitespace-nowrap shrink-0 border-b-2 py-1 transition-colors ${
-                  adminTab === 'workspace'
-                    ? 'border-[#1C1B18] text-[#1C1B18] dark:border-[#F4F4F0] dark:text-[#F4F4F0]'
-                    : 'border-transparent text-[#64615A] hover:text-[#1C1B18] dark:text-[#A3A199] dark:hover:text-[#F4F4F0]'
-                }`}
-              >
-                Sheets y Calendar
-              </button>
-            </nav>
-          ) : (
-            <span className="text-xs font-medium whitespace-nowrap text-[#64615A] dark:text-[#A3A199]">
-              Modo Operativo · Registro de Campo
-            </span>
-          )}
-
-          {/* Zone 3: Install, Password, Theme Switch & Logout */}
-          <div className="flex items-center gap-2.5 shrink-0">
-            <PWAInstallButton compact />
+      {/* Left Vertical Sidebar (Admin — Opción B Control Room) */}
+      {role === 'admin' && (
+        <aside
+          aria-label="Menú lateral"
+          className={`no-print fixed inset-y-0 left-0 z-50 flex w-[232px] shrink-0 flex-col border-r border-[#E2E8F0] bg-white transition-transform duration-200 dark:border-[#1F2937] dark:bg-[#111827] lg:static lg:translate-x-0 ${
+            sidebarOpen ? 'translate-x-0' : '-translate-x-full'
+          }`}
+        >
+          <div className="flex h-16 items-center justify-between border-b border-[#E2E8F0] px-5 dark:border-[#1F2937]">
+            <div className="flex items-center gap-2.5">
+              <span className="inline-flex h-8 w-8 items-center justify-center rounded-lg bg-[#3B82F6]/15 text-[#2563EB] dark:text-[#60A5FA]">
+                <Thermometer className="h-4.5 w-4.5" aria-hidden="true" />
+              </span>
+              <span className="font-display text-base font-bold tracking-tight whitespace-nowrap text-[#0F172A] dark:text-[#F1F5F9]">
+                TermoPuerto
+              </span>
+            </div>
             <button
               type="button"
-              onClick={() => setPasswordModalOpen(true)}
-              className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-[#E5E2DC] bg-white text-[#1C1B18] transition-colors hover:bg-[#ECEAE3] dark:border-[#32322E] dark:bg-[#20201E] dark:text-[#F4F4F0] dark:hover:bg-[#2A2A27]"
-              aria-label="Cambiar contraseña"
-              title="Cambiar contraseña"
+              onClick={() => setSidebarOpen(false)}
+              className="rounded-md p-1.5 text-[#64748B] hover:text-[#0F172A] dark:text-[#94A3B8] dark:hover:text-[#F1F5F9] lg:hidden"
+              aria-label="Cerrar menú"
             >
-              <KeyRound className="h-4 w-4" />
+              <X className="h-4 w-4" />
+            </button>
+          </div>
+
+          <nav aria-label="Navegación principal" className="flex-1 space-y-1 overflow-y-auto px-3 py-4">
+            {navItems.map((item) => {
+              const Icon = item.icon;
+              const isActive = adminTab === item.id;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => {
+                    item.onSelect();
+                    setSidebarOpen(false);
+                  }}
+                  className={`flex w-full items-center justify-between gap-2 rounded-lg px-3 py-2.5 text-left text-sm font-medium transition-colors ${
+                    isActive
+                      ? 'bg-[#3B82F6]/12 text-[#1D4ED8] dark:bg-[#3B82F6]/15 dark:text-[#60A5FA]'
+                      : 'text-[#475569] hover:bg-[#F1F5F9] hover:text-[#0F172A] dark:text-[#94A3B8] dark:hover:bg-[#1E293B] dark:hover:text-[#F1F5F9]'
+                  }`}
+                >
+                  <span className="flex items-center gap-2.5 truncate">
+                    <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
+                    <span className="truncate">{item.label}</span>
+                  </span>
+                  {item.badge !== undefined && (
+                    <span className="font-mono text-xs font-semibold tabular-nums text-[#B45309] dark:text-[#FBBF24]">
+                      {item.badge}
+                    </span>
+                  )}
+                </button>
+              );
+            })}
+          </nav>
+
+          <div className="space-y-1 border-t border-[#E2E8F0] px-3 py-3 dark:border-[#1F2937]">
+            <button
+              type="button"
+              onClick={() => {
+                setBackupModalOpen(true);
+                setSidebarOpen(false);
+              }}
+              className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-xs font-medium text-[#475569] transition-colors hover:bg-[#F1F5F9] hover:text-[#0F172A] dark:text-[#94A3B8] dark:hover:bg-[#1E293B] dark:hover:text-[#F1F5F9]"
+            >
+              <HardDrive className="h-4 w-4 shrink-0" />
+              <span>Copia de Seguridad</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setPasswordModalOpen(true);
+                setSidebarOpen(false);
+              }}
+              className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-xs font-medium text-[#475569] transition-colors hover:bg-[#F1F5F9] hover:text-[#0F172A] dark:text-[#94A3B8] dark:hover:bg-[#1E293B] dark:hover:text-[#F1F5F9]"
+            >
+              <KeyRound className="h-4 w-4 shrink-0" />
+              <span>Cambiar Contraseña</span>
             </button>
             <button
               type="button"
               onClick={() => setIsDark((prev) => !prev)}
-              className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-[#E5E2DC] bg-white text-[#1C1B18] transition-colors hover:bg-[#ECEAE3] dark:border-[#32322E] dark:bg-[#20201E] dark:text-[#F4F4F0] dark:hover:bg-[#2A2A27]"
-              aria-label={isDark ? 'Cambiar a modo claro' : 'Cambiar a modo oscuro'}
-              title={isDark ? 'Modo Claro' : 'Modo Oscuro'}
+              className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-xs font-medium text-[#475569] transition-colors hover:bg-[#F1F5F9] hover:text-[#0F172A] dark:text-[#94A3B8] dark:hover:bg-[#1E293B] dark:hover:text-[#F1F5F9]"
             >
-              {isDark ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
+              {isDark ? <Sun className="h-4 w-4 shrink-0" /> : <Moon className="h-4 w-4 shrink-0" />}
+              <span>{isDark ? 'Modo Claro' : 'Modo Oscuro'}</span>
             </button>
             <button
               type="button"
               onClick={handleLogout}
-              className="inline-flex items-center gap-2 rounded-lg border border-[#E5E2DC] bg-white px-3.5 py-2 text-xs font-medium whitespace-nowrap shrink-0 text-[#1C1B18] transition-colors hover:bg-[#ECEAE3] dark:border-[#32322E] dark:bg-[#20201E] dark:text-[#F4F4F0] dark:hover:bg-[#2A2A27]"
+              className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-xs font-medium text-[#475569] transition-colors hover:bg-[#EF4444]/10 hover:text-[#B91C1C] dark:text-[#94A3B8] dark:hover:bg-[#EF4444]/15 dark:hover:text-[#F87171]"
             >
-              <LogOut className="h-3.5 w-3.5" />
+              <LogOut className="h-4 w-4 shrink-0" />
               <span>Cerrar Sesión</span>
             </button>
           </div>
-        </div>
-      </header>
+        </aside>
+      )}
 
-      {/* Main Content */}
-      <main className="mx-auto max-w-7xl space-y-6 px-4 py-8 sm:px-6 lg:px-8">
-        {/* Cloud Sync / Firestore Strip */}
-        <section
-          aria-label="Estado de almacenamiento"
-          className="no-print flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#E5E2DC] bg-white px-4 py-3 text-xs dark:border-[#32322E] dark:bg-[#20201E]"
-        >
-          <div className="flex items-center gap-2.5 text-[#64615A] dark:text-[#A3A199]">
-            <Database className="h-4 w-4 shrink-0 text-[#1C1B18] dark:text-[#F4F4F0]" />
-            {isFirestoreActive && firebaseUser ? (
-              <span>
-                Base en la nube activa:{' '}
-                <strong className="font-mono font-semibold text-[#1C1B18] dark:text-[#F4F4F0]">
-                  {FIRESTORE_DATABASE_ID}
-                </strong>{' '}
-                · {firebaseUser.email}
-              </span>
-            ) : firebaseUser && !firebaseUser.emailVerified ? (
-              <span>
-                La cuenta de Google ({firebaseUser.email}) no tiene correo verificado; operando en almacenamiento local.
-              </span>
-            ) : (
-              <span>
-                Almacenamiento local · Conecta tu cuenta Google para sincronizar en Firestore (
-                <span className="font-mono">{FIRESTORE_DATABASE_ID}</span>)
-              </span>
-            )}
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2.5">
-            {isFirestoreActive && unimportedLocalRecords.length > 0 && (
+      {/* Right Content Column */}
+      <div className="flex min-w-0 flex-1 flex-col">
+        {/* Compact Top Bar */}
+        <header className="no-print sticky top-0 z-30 flex h-16 items-center justify-between gap-4 border-b border-[#E2E8F0] bg-white/95 px-4 backdrop-blur-xs dark:border-[#1F2937] dark:bg-[#0B1120]/95 sm:px-6 lg:px-8">
+          <div className="flex min-w-0 items-center gap-3">
+            {role === 'admin' ? (
               <button
                 type="button"
-                onClick={handleImportLocalToFirestore}
-                disabled={importingLocal}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-[#E5E2DC] bg-[#F6F5F2] px-3 py-1.5 text-xs font-medium text-[#1C1B18] transition-colors hover:bg-[#EAE7DF] disabled:opacity-50 dark:border-[#32322E] dark:bg-[#141413] dark:text-[#F4F4F0] dark:hover:bg-[#2A2A27]"
+                onClick={() => setSidebarOpen(true)}
+                className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-[#E2E8F0] bg-white text-[#0F172A] dark:border-[#1F2937] dark:bg-[#111827] dark:text-[#F1F5F9] lg:hidden"
+                aria-label="Abrir menú"
               >
-                <UploadCloud className="h-3.5 w-3.5" />
+                <Menu className="h-4 w-4" />
+              </button>
+            ) : (
+              <span className="inline-flex h-8 w-8 items-center justify-center rounded-lg bg-[#3B82F6]/15 text-[#2563EB] dark:text-[#60A5FA]">
+                <Thermometer className="h-4 w-4" aria-hidden="true" />
+              </span>
+            )}
+            <div className="min-w-0">
+              <div className="truncate font-display text-base font-semibold tracking-tight text-[#0F172A] dark:text-[#F1F5F9]">
+                {role === 'operator' ? 'TermoPuerto' : activeNavTitle}
+              </div>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2.5 shrink-0">
+            <PWAInstallButton compact />
+
+            {role === 'operator' && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => setPasswordModalOpen(true)}
+                  className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-[#E2E8F0] bg-white text-[#0F172A] transition-colors hover:bg-[#F1F5F9] dark:border-[#1F2937] dark:bg-[#111827] dark:text-[#F1F5F9] dark:hover:bg-[#1E293B]"
+                  aria-label="Cambiar contraseña"
+                  title="Cambiar contraseña"
+                >
+                  <KeyRound className="h-4 w-4" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setIsDark((prev) => !prev)}
+                  className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-[#E2E8F0] bg-white text-[#0F172A] transition-colors hover:bg-[#F1F5F9] dark:border-[#1F2937] dark:bg-[#111827] dark:text-[#F1F5F9] dark:hover:bg-[#1E293B]"
+                  aria-label={isDark ? 'Cambiar a modo claro' : 'Cambiar a modo oscuro'}
+                  title={isDark ? 'Modo Claro' : 'Modo Oscuro'}
+                >
+                  {isDark ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
+                </button>
+                <button
+                  type="button"
+                  onClick={handleLogout}
+                  className="inline-flex items-center gap-2 rounded-lg border border-[#E2E8F0] bg-white px-3 py-2 text-xs font-medium whitespace-nowrap text-[#0F172A] transition-colors hover:bg-[#F1F5F9] dark:border-[#1F2937] dark:bg-[#111827] dark:text-[#F1F5F9] dark:hover:bg-[#1E293B]"
+                >
+                  <LogOut className="h-3.5 w-3.5" />
+                  <span>Salir</span>
+                </button>
+              </>
+            )}
+
+            {role === 'admin' && (
+              <button
+                type="button"
+                onClick={() => setAdminTab('capture')}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-[#2563EB] px-3.5 py-2 text-xs font-semibold whitespace-nowrap text-white transition-colors hover:bg-[#1D4ED8] dark:bg-[#3B82F6] dark:hover:bg-[#2563EB]"
+              >
+                <Plus className="h-3.5 w-3.5" />
+                <span>Nueva Captura</span>
+              </button>
+            )}
+          </div>
+        </header>
+
+        {/* Main Content Viewport */}
+        <main className="mx-auto w-full max-w-[1440px] flex-1 space-y-5 px-4 py-6 sm:px-6 lg:px-8">
+          {/* Compact Storage / Firestore Strip */}
+          <section
+            aria-label="Estado de almacenamiento"
+            className="no-print flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[#E2E8F0] bg-white px-4 py-2.5 text-xs dark:border-[#1F2937] dark:bg-[#111827]"
+          >
+            <div className="flex items-center gap-2 text-[#64748B] dark:text-[#94A3B8]">
+              <Database className="h-3.5 w-3.5 shrink-0 text-[#2563EB] dark:text-[#60A5FA]" />
+              {isFirestoreActive && firebaseUser ? (
                 <span>
-                  {importingLocal
-                    ? 'Importando...'
-                    : `Importar ${unimportedLocalRecords.length} registro(s) locales`}
+                  Nube activa:{' '}
+                  <strong className="font-mono font-semibold text-[#0F172A] dark:text-[#F1F5F9]">
+                    {FIRESTORE_DATABASE_ID}
+                  </strong>{' '}
+                  · {firebaseUser.email}
                 </span>
-              </button>
-            )}
+              ) : firebaseUser && !firebaseUser.emailVerified ? (
+                <span>
+                  Google ({firebaseUser.email}) sin verificar; operando en almacenamiento local.
+                </span>
+              ) : (
+                <span>
+                  Almacenamiento local · Conecta Google para sincronizar Firestore (
+                  <span className="font-mono">{FIRESTORE_DATABASE_ID}</span>)
+                </span>
+              )}
+            </div>
 
-            {firebaseUser ? (
+            <div className="flex flex-wrap items-center gap-2">
+              {isFirestoreActive && unimportedLocalRecords.length > 0 && (
+                <button
+                  type="button"
+                  onClick={handleImportLocalToFirestore}
+                  disabled={importingLocal}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-[#E2E8F0] bg-[#F8FAFC] px-3 py-1.5 text-xs font-medium text-[#0F172A] transition-colors hover:bg-[#E2E8F0] disabled:opacity-50 dark:border-[#273549] dark:bg-[#162033] dark:text-[#F1F5F9] dark:hover:bg-[#1E293B]"
+                >
+                  <UploadCloud className="h-3.5 w-3.5" />
+                  <span>
+                    {importingLocal
+                      ? 'Importando...'
+                      : `Importar ${unimportedLocalRecords.length} local(es)`}
+                  </span>
+                </button>
+              )}
+
+              {firebaseUser ? (
+                <button
+                  type="button"
+                  onClick={handleDisconnectGoogle}
+                  disabled={authBusy}
+                  className="rounded-lg border border-[#E2E8F0] bg-[#F8FAFC] px-3 py-1.5 text-xs font-medium text-[#475569] transition-colors hover:text-[#0F172A] disabled:opacity-50 dark:border-[#273549] dark:bg-[#162033] dark:text-[#94A3B8] dark:hover:text-[#F1F5F9]"
+                >
+                  Desconectar Google
+                </button>
+              ) : (
+                <GoogleSignInButton
+                  onClick={handleConnectGoogle}
+                  disabled={authBusy}
+                  label={authBusy ? 'Conectando...' : 'Conectar Firestore'}
+                />
+              )}
+            </div>
+          </section>
+
+          {syncNotice && (
+            <div
+              role="status"
+              className="no-print flex items-center justify-between gap-3 rounded-lg border border-[#16A34A]/40 bg-[#16A34A]/10 px-4 py-2.5 text-xs text-[#15803D] dark:border-[#22C55E]/30 dark:text-[#4ADE80]"
+            >
+              <span>{syncNotice}</span>
               <button
                 type="button"
-                onClick={handleDisconnectGoogle}
-                disabled={authBusy}
-                className="rounded-lg border border-[#E5E2DC] bg-[#F6F5F2] px-3 py-1.5 text-xs font-medium text-[#64615A] transition-colors hover:text-[#1C1B18] disabled:opacity-50 dark:border-[#32322E] dark:bg-[#141413] dark:text-[#A3A199] dark:hover:text-[#F4F4F0]"
+                onClick={() => setSyncNotice('')}
+                className="font-medium underline-offset-2 hover:underline"
               >
-                Desconectar Google
+                Cerrar
               </button>
-            ) : (
-              <GoogleSignInButton
-                onClick={handleConnectGoogle}
-                disabled={authBusy}
-                label={authBusy ? 'Conectando...' : 'Conectar Firestore'}
-              />
-            )}
-          </div>
-        </section>
+            </div>
+          )}
 
-        {syncNotice && (
-          <div
-            role="status"
-            className="no-print flex items-center justify-between gap-3 rounded-xl border border-[#9CB380]/50 bg-[#9CB380]/15 px-4 py-3 text-xs text-[#2E4618] dark:border-[#9CB380]/30 dark:bg-[#9CB380]/10 dark:text-[#B8CE9C]"
-          >
-            <span>{syncNotice}</span>
-            <button
-              type="button"
-              onClick={() => setSyncNotice('')}
-              className="font-medium underline-offset-2 hover:underline"
+          {firestoreError && (
+            <div
+              role="alert"
+              className="no-print flex items-start gap-2.5 rounded-lg border border-[#EF4444]/40 bg-[#EF4444]/10 px-4 py-2.5 text-xs text-[#B91C1C] dark:text-[#F87171]"
             >
-              Cerrar
-            </button>
-          </div>
-        )}
-
-        {firestoreError && (
-          <div
-            role="alert"
-            className="no-print flex items-start gap-2.5 rounded-xl border border-[#E07A5F]/40 bg-[#E07A5F]/10 px-4 py-3 text-xs text-[#7C2B17] dark:text-[#F09D87]"
-          >
-            <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
-            <span className="break-words font-mono">{firestoreError}</span>
-          </div>
-        )}
+              <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+              <span className="break-words font-mono">{firestoreError}</span>
+            </div>
+          )}
 
         {role === 'operator' ? (
           <OperatorCaptureView
@@ -661,8 +807,8 @@ export default function App() {
           <Suspense
             fallback={
               <div className="space-y-4 py-6">
-                <div className="h-24 w-full animate-pulse rounded-xl bg-white dark:bg-[#20201E]" />
-                <div className="h-64 w-full animate-pulse rounded-xl bg-white dark:bg-[#20201E]" />
+                <div className="h-24 w-full animate-pulse rounded-lg bg-white dark:bg-[#111827]" />
+                <div className="h-64 w-full animate-pulse rounded-lg bg-white dark:bg-[#111827]" />
               </div>
             }
           >
@@ -742,7 +888,8 @@ export default function App() {
             )}
           </Suspense>
         )}
-      </main>
+        </main>
+      </div>
 
       <ChangePasswordModal
         open={passwordModalOpen}

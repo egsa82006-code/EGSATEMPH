@@ -268,12 +268,12 @@ export const GoogleWorkspacePanel: React.FC<GoogleWorkspacePanelProps> = ({
   return (
     <div className="space-y-6">
       {/* Connection Card */}
-      <section className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-[#E5E2DC] bg-white p-6 dark:border-[#32322E] dark:bg-[#20201E]">
+      <section className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-[#E2E8F0] bg-white p-6 dark:border-[#1F2937] dark:bg-[#111827]">
         <div>
-          <h2 className="font-display text-lg font-semibold text-[#1C1B18] dark:text-[#F4F4F0]">
+          <h2 className="font-display text-lg font-semibold text-[#0F172A] dark:text-[#F1F5F9]">
             Integración con Google Sheets y Google Calendar
           </h2>
-          <p className="mt-1 text-sm text-[#64615A] dark:text-[#A3A199]">
+          <p className="mt-1 text-sm text-[#64748B] dark:text-[#94A3B8]">
             {accessToken && user
               ? `Conectado como ${user.displayName || user.email} · Permisos activos para hojas de cálculo y calendario.`
               : 'Inicie sesión con su cuenta de Google para sincronizar la bitácora consolidada y programar rondas de inspección.'}
@@ -291,7 +291,7 @@ export const GoogleWorkspacePanel: React.FC<GoogleWorkspacePanelProps> = ({
             <button
               type="button"
               onClick={handleSignOut}
-              className="inline-flex items-center gap-2 rounded-lg border border-[#E5E2DC] bg-[#F6F5F2] px-4 py-2 text-sm font-medium text-[#1C1B18] transition-colors hover:bg-[#EAE7DF] dark:border-[#32322E] dark:bg-[#141413] dark:text-[#F4F4F0] dark:hover:bg-[#2A2A27]"
+              className="inline-flex items-center gap-2 rounded-lg border border-[#E2E8F0] bg-[#F8FAFC] px-4 py-2 text-sm font-medium text-[#0F172A] transition-colors hover:bg-[#E2E8F0] dark:border-[#1F2937] dark:bg-[#0B1120] dark:text-[#F1F5F9] dark:hover:bg-[#1E293B]"
             >
               <LogOut className="h-4 w-4" />
               <span>Desconectar Cuenta</span>
@@ -302,7 +302,7 @@ export const GoogleWorkspacePanel: React.FC<GoogleWorkspacePanelProps> = ({
 
       {authError && (
         <div
-          className="flex items-start gap-2 rounded-xl border border-[#E07A5F]/40 bg-[#E07A5F]/10 p-4 text-sm text-[#7C2B17] dark:text-[#F09D87]"
+          className="flex items-start gap-2 rounded-xl border border-[#EF4444]/40 bg-[#EF4444]/10 p-4 text-sm text-[#B91C1C] dark:text-[#F87171]"
           role="alert"
         >
           <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
@@ -313,14 +313,14 @@ export const GoogleWorkspacePanel: React.FC<GoogleWorkspacePanelProps> = ({
       {accessToken && (
         <div className="grid gap-6 lg:grid-cols-12">
           {/* Google Sheets Sync */}
-          <section className="rounded-xl border border-[#E5E2DC] bg-white p-6 dark:border-[#32322E] dark:bg-[#20201E] lg:col-span-5">
+          <section className="rounded-xl border border-[#E2E8F0] bg-white p-6 dark:border-[#1F2937] dark:bg-[#111827] lg:col-span-5">
             <div className="flex items-center gap-2.5">
-              <FileSpreadsheet className="h-5 w-5 text-[#9CB380]" />
-              <h3 className="font-display text-base font-semibold text-[#1C1B18] dark:text-[#F4F4F0]">
+              <FileSpreadsheet className="h-5 w-5 text-[#22C55E]" />
+              <h3 className="font-display text-base font-semibold text-[#0F172A] dark:text-[#F1F5F9]">
                 Sincronización con Google Sheets
               </h3>
             </div>
-            <p className="mt-1 text-xs text-[#64615A] dark:text-[#A3A199]">
+            <p className="mt-1 text-xs text-[#64748B] dark:text-[#94A3B8]">
               Exporta las 10 columnas exactas de auditoría ({records.length} registros visibles).
             </p>
 
@@ -329,16 +329,16 @@ export const GoogleWorkspacePanel: React.FC<GoogleWorkspacePanelProps> = ({
                 type="button"
                 onClick={requestCreateSheet}
                 disabled={sheetLoading}
-                className="flex w-full items-center justify-center gap-2 rounded-xl bg-[#1C1B18] px-4 py-2.5 text-sm font-medium text-[#F6F5F2] transition-colors hover:bg-[#33312C] disabled:opacity-50 dark:bg-[#F4F4F0] dark:text-[#141413] dark:hover:bg-[#E0DFDA]"
+                className="flex w-full items-center justify-center gap-2 rounded-xl bg-[#0F172A] px-4 py-2.5 text-sm font-medium text-[#F8FAFC] transition-colors hover:bg-[#1E293B] disabled:opacity-50 dark:bg-[#F1F5F9] dark:text-[#0B1120] dark:hover:bg-[#E2E8F0]"
               >
                 <Plus className="h-4 w-4" />
                 <span>{sheetLoading ? 'Sincronizando...' : 'Crear Nueva Hoja en Google Sheets'}</span>
               </button>
 
-              <div className="border-t border-[#E5E2DC] pt-4 dark:border-[#32322E]">
+              <div className="border-t border-[#E2E8F0] pt-4 dark:border-[#1F2937]">
                 <label
                   htmlFor="sheet-id-input"
-                  className="text-xs font-medium text-[#64615A] dark:text-[#A3A199]"
+                  className="text-xs font-medium text-[#64748B] dark:text-[#94A3B8]"
                 >
                   O actualizar una hoja existente (ID o URL de Google Sheets)
                 </label>
@@ -349,13 +349,13 @@ export const GoogleWorkspacePanel: React.FC<GoogleWorkspacePanelProps> = ({
                     value={existingSheetInput}
                     onChange={(e) => setExistingSheetInput(e.target.value)}
                     placeholder="https://docs.google.com/spreadsheets/d/..."
-                    className="w-full rounded-lg border border-[#E5E2DC] bg-[#F6F5F2] px-3 py-2 font-mono text-xs text-[#1C1B18] outline-none focus:border-[#1C1B18] dark:border-[#32322E] dark:bg-[#141413] dark:text-[#F4F4F0]"
+                    className="w-full rounded-lg border border-[#E2E8F0] bg-[#F8FAFC] px-3 py-2 font-mono text-xs text-[#0F172A] outline-none focus:border-[#0F172A] dark:border-[#1F2937] dark:bg-[#0B1120] dark:text-[#F1F5F9]"
                   />
                   <button
                     type="button"
                     onClick={requestUpdateExistingSheet}
                     disabled={sheetLoading || !existingSheetInput.trim()}
-                    className="shrink-0 rounded-lg border border-[#E5E2DC] bg-white px-3.5 py-2 text-xs font-medium text-[#1C1B18] hover:bg-[#F6F5F2] disabled:opacity-40 dark:border-[#32322E] dark:bg-[#20201E] dark:text-[#F4F4F0] dark:hover:bg-[#2A2A27]"
+                    className="shrink-0 rounded-lg border border-[#E2E8F0] bg-white px-3.5 py-2 text-xs font-medium text-[#0F172A] hover:bg-[#F8FAFC] disabled:opacity-40 dark:border-[#1F2937] dark:bg-[#111827] dark:text-[#F1F5F9] dark:hover:bg-[#1E293B]"
                   >
                     Actualizar
                   </button>
@@ -363,25 +363,25 @@ export const GoogleWorkspacePanel: React.FC<GoogleWorkspacePanelProps> = ({
               </div>
 
               {sheetError && (
-                <p className="text-xs font-medium text-[#9C3B22] dark:text-[#E07A5F]" role="alert">
+                <p className="text-xs font-medium text-[#B91C1C] dark:text-[#EF4444]" role="alert">
                   {sheetError}
                 </p>
               )}
 
               {sheetResult && (
-                <div className="rounded-xl border border-[#9CB380]/50 bg-[#9CB380]/15 p-4 text-xs dark:border-[#9CB380]/30 dark:bg-[#9CB380]/10">
-                  <div className="flex items-center gap-2 font-semibold text-[#2E4618] dark:text-[#B8CE9C]">
+                <div className="rounded-xl border border-[#22C55E]/50 bg-[#22C55E]/15 p-4 text-xs dark:border-[#22C55E]/30 dark:bg-[#22C55E]/10">
+                  <div className="flex items-center gap-2 font-semibold text-[#15803D] dark:text-[#4ADE80]">
                     <CheckCircle2 className="h-4 w-4 shrink-0" />
                     <span>Hoja sincronizada ({sheetResult.rowCount} registros)</span>
                   </div>
-                  <p className="mt-1 font-mono text-[#43403A] dark:text-[#D5D2CA]">
+                  <p className="mt-1 font-mono text-[#334155] dark:text-[#CBD5E1]">
                     Pestaña: {sheetResult.sheetTitle}
                   </p>
                   <a
                     href={sheetResult.spreadsheetUrl}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="mt-2 inline-flex items-center gap-1.5 font-medium text-[#1C1B18] underline underline-offset-2 dark:text-[#F4F4F0]"
+                    className="mt-2 inline-flex items-center gap-1.5 font-medium text-[#0F172A] underline underline-offset-2 dark:text-[#F1F5F9]"
                   >
                     <span>Abrir en Google Sheets</span>
                     <ExternalLink className="h-3.5 w-3.5" />
@@ -392,11 +392,11 @@ export const GoogleWorkspacePanel: React.FC<GoogleWorkspacePanelProps> = ({
           </section>
 
           {/* Google Calendar Inspection Rounds */}
-          <section className="rounded-xl border border-[#E5E2DC] bg-white p-6 dark:border-[#32322E] dark:bg-[#20201E] lg:col-span-7">
+          <section className="rounded-xl border border-[#E2E8F0] bg-white p-6 dark:border-[#1F2937] dark:bg-[#111827] lg:col-span-7">
             <div className="flex items-center justify-between gap-3">
               <div className="flex items-center gap-2.5">
-                <Calendar className="h-5 w-5 text-[#D4A373]" />
-                <h3 className="font-display text-base font-semibold text-[#1C1B18] dark:text-[#F4F4F0]">
+                <Calendar className="h-5 w-5 text-[#F59E0B]" />
+                <h3 className="font-display text-base font-semibold text-[#0F172A] dark:text-[#F1F5F9]">
                   Rondas de Inspección en Google Calendar
                 </h3>
               </div>
@@ -404,16 +404,16 @@ export const GoogleWorkspacePanel: React.FC<GoogleWorkspacePanelProps> = ({
                 type="button"
                 onClick={() => loadCalendarEvents(accessToken)}
                 disabled={eventsLoading}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-[#E5E2DC] bg-[#F6F5F2] px-3 py-1.5 text-xs font-medium text-[#1C1B18] hover:bg-[#EAE7DF] dark:border-[#32322E] dark:bg-[#141413] dark:text-[#F4F4F0] dark:hover:bg-[#2A2A27]"
+                className="inline-flex items-center gap-1.5 rounded-lg border border-[#E2E8F0] bg-[#F8FAFC] px-3 py-1.5 text-xs font-medium text-[#0F172A] hover:bg-[#E2E8F0] dark:border-[#1F2937] dark:bg-[#0B1120] dark:text-[#F1F5F9] dark:hover:bg-[#1E293B]"
               >
                 <RefreshCw className={`h-3.5 w-3.5 ${eventsLoading ? 'animate-spin' : ''}`} />
                 <span>Actualizar</span>
               </button>
             </div>
 
-            <form onSubmit={requestScheduleRound} className="mt-5 grid gap-3 border-b border-[#E5E2DC] pb-5 dark:border-[#32322E] sm:grid-cols-2">
+            <form onSubmit={requestScheduleRound} className="mt-5 grid gap-3 border-b border-[#E2E8F0] pb-5 dark:border-[#1F2937] sm:grid-cols-2">
               <div>
-                <label className="text-xs font-medium text-[#64615A] dark:text-[#A3A199]">
+                <label className="text-xs font-medium text-[#64748B] dark:text-[#94A3B8]">
                   Barco
                 </label>
                 <input
@@ -421,17 +421,17 @@ export const GoogleWorkspacePanel: React.FC<GoogleWorkspacePanelProps> = ({
                   required
                   value={roundBarco}
                   onChange={(e) => setRoundBarco(e.target.value)}
-                  className="mt-1 w-full rounded-lg border border-[#E5E2DC] bg-[#F6F5F2] px-3 py-2 text-sm text-[#1C1B18] outline-none focus:border-[#1C1B18] dark:border-[#32322E] dark:bg-[#141413] dark:text-[#F4F4F0]"
+                  className="mt-1 w-full rounded-lg border border-[#E2E8F0] bg-[#F8FAFC] px-3 py-2 text-sm text-[#0F172A] outline-none focus:border-[#0F172A] dark:border-[#1F2937] dark:bg-[#0B1120] dark:text-[#F1F5F9]"
                 />
               </div>
               <div>
-                <label className="text-xs font-medium text-[#64615A] dark:text-[#A3A199]">
+                <label className="text-xs font-medium text-[#64748B] dark:text-[#94A3B8]">
                   Ubicación
                 </label>
                 <select
                   value={roundUbicacion}
                   onChange={(e) => setRoundUbicacion(e.target.value as LocationPoint)}
-                  className="mt-1 w-full rounded-lg border border-[#E5E2DC] bg-[#F6F5F2] px-3 py-2 text-sm text-[#1C1B18] outline-none focus:border-[#1C1B18] dark:border-[#32322E] dark:bg-[#141413] dark:text-[#F4F4F0]"
+                  className="mt-1 w-full rounded-lg border border-[#E2E8F0] bg-[#F8FAFC] px-3 py-2 text-sm text-[#0F172A] outline-none focus:border-[#0F172A] dark:border-[#1F2937] dark:bg-[#0B1120] dark:text-[#F1F5F9]"
                 >
                   {LOCATION_POINTS.map((loc) => (
                     <option key={loc} value={loc}>
@@ -441,7 +441,7 @@ export const GoogleWorkspacePanel: React.FC<GoogleWorkspacePanelProps> = ({
                 </select>
               </div>
               <div>
-                <label className="text-xs font-medium text-[#64615A] dark:text-[#A3A199]">
+                <label className="text-xs font-medium text-[#64748B] dark:text-[#94A3B8]">
                   Fecha
                 </label>
                 <input
@@ -449,12 +449,12 @@ export const GoogleWorkspacePanel: React.FC<GoogleWorkspacePanelProps> = ({
                   required
                   value={roundFecha}
                   onChange={(e) => setRoundFecha(e.target.value)}
-                  className="mt-1 w-full rounded-lg border border-[#E5E2DC] bg-[#F6F5F2] px-3 py-2 font-mono text-sm text-[#1C1B18] outline-none focus:border-[#1C1B18] dark:border-[#32322E] dark:bg-[#141413] dark:text-[#F4F4F0]"
+                  className="mt-1 w-full rounded-lg border border-[#E2E8F0] bg-[#F8FAFC] px-3 py-2 font-mono text-sm text-[#0F172A] outline-none focus:border-[#0F172A] dark:border-[#1F2937] dark:bg-[#0B1120] dark:text-[#F1F5F9]"
                 />
               </div>
               <div className="grid grid-cols-2 gap-2">
                 <div>
-                  <label className="text-xs font-medium text-[#64615A] dark:text-[#A3A199]">
+                  <label className="text-xs font-medium text-[#64748B] dark:text-[#94A3B8]">
                     Hora
                   </label>
                   <input
@@ -462,17 +462,17 @@ export const GoogleWorkspacePanel: React.FC<GoogleWorkspacePanelProps> = ({
                     required
                     value={roundHora}
                     onChange={(e) => setRoundHora(e.target.value)}
-                    className="mt-1 w-full rounded-lg border border-[#E5E2DC] bg-[#F6F5F2] px-3 py-2 font-mono text-sm text-[#1C1B18] outline-none focus:border-[#1C1B18] dark:border-[#32322E] dark:bg-[#141413] dark:text-[#F4F4F0]"
+                    className="mt-1 w-full rounded-lg border border-[#E2E8F0] bg-[#F8FAFC] px-3 py-2 font-mono text-sm text-[#0F172A] outline-none focus:border-[#0F172A] dark:border-[#1F2937] dark:bg-[#0B1120] dark:text-[#F1F5F9]"
                   />
                 </div>
                 <div>
-                  <label className="text-xs font-medium text-[#64615A] dark:text-[#A3A199]">
+                  <label className="text-xs font-medium text-[#64748B] dark:text-[#94A3B8]">
                     Duración (min)
                   </label>
                   <select
                     value={roundDuracion}
                     onChange={(e) => setRoundDuracion(Number(e.target.value))}
-                    className="mt-1 w-full rounded-lg border border-[#E5E2DC] bg-[#F6F5F2] px-2.5 py-2 font-mono text-sm text-[#1C1B18] outline-none dark:border-[#32322E] dark:bg-[#141413] dark:text-[#F4F4F0]"
+                    className="mt-1 w-full rounded-lg border border-[#E2E8F0] bg-[#F8FAFC] px-2.5 py-2 font-mono text-sm text-[#0F172A] outline-none dark:border-[#1F2937] dark:bg-[#0B1120] dark:text-[#F1F5F9]"
                   >
                     <option value={15}>15 min</option>
                     <option value={30}>30 min</option>
@@ -487,11 +487,11 @@ export const GoogleWorkspacePanel: React.FC<GoogleWorkspacePanelProps> = ({
                   value={roundNotas}
                   onChange={(e) => setRoundNotas(e.target.value)}
                   placeholder="Nota breve para el inspector (opcional)"
-                  className="flex-1 rounded-lg border border-[#E5E2DC] bg-[#F6F5F2] px-3 py-2 text-sm text-[#1C1B18] outline-none focus:border-[#1C1B18] dark:border-[#32322E] dark:bg-[#141413] dark:text-[#F4F4F0]"
+                  className="flex-1 rounded-lg border border-[#E2E8F0] bg-[#F8FAFC] px-3 py-2 text-sm text-[#0F172A] outline-none focus:border-[#0F172A] dark:border-[#1F2937] dark:bg-[#0B1120] dark:text-[#F1F5F9]"
                 />
                 <button
                   type="submit"
-                  className="shrink-0 rounded-lg bg-[#1C1B18] px-4 py-2 text-sm font-medium text-[#F6F5F2] transition-colors hover:bg-[#33312C] dark:bg-[#F4F4F0] dark:text-[#141413] dark:hover:bg-[#E0DFDA]"
+                  className="shrink-0 rounded-lg bg-[#0F172A] px-4 py-2 text-sm font-medium text-[#F8FAFC] transition-colors hover:bg-[#1E293B] dark:bg-[#F1F5F9] dark:text-[#0B1120] dark:hover:bg-[#E2E8F0]"
                 >
                   Programar Ronda
                 </button>
@@ -499,25 +499,25 @@ export const GoogleWorkspacePanel: React.FC<GoogleWorkspacePanelProps> = ({
             </form>
 
             {calendarError && (
-              <p className="mt-3 text-xs font-medium text-[#9C3B22] dark:text-[#E07A5F]" role="alert">
+              <p className="mt-3 text-xs font-medium text-[#B91C1C] dark:text-[#EF4444]" role="alert">
                 {calendarError}
               </p>
             )}
 
             <div className="mt-4 space-y-2">
-              <h4 className="text-xs font-medium text-[#64615A] dark:text-[#A3A199]">
+              <h4 className="text-xs font-medium text-[#64748B] dark:text-[#94A3B8]">
                 Próximas inspecciones y eventos en calendario
               </h4>
               {eventsLoading ? (
-                <p className="py-4 text-xs text-[#64615A] dark:text-[#A3A199]">
+                <p className="py-4 text-xs text-[#64748B] dark:text-[#94A3B8]">
                   Cargando eventos de Google Calendar...
                 </p>
               ) : events.length === 0 ? (
-                <p className="py-4 text-xs text-[#64615A] dark:text-[#A3A199]">
+                <p className="py-4 text-xs text-[#64748B] dark:text-[#94A3B8]">
                   No hay rondas programadas en los próximos días.
                 </p>
               ) : (
-                <ul className="divide-y divide-[#E5E2DC] dark:divide-[#32322E]">
+                <ul className="divide-y divide-[#E2E8F0] dark:divide-[#1F2937]">
                   {events.slice(0, 6).map((ev) => {
                     const startStr = ev.start?.dateTime
                       ? new Date(ev.start.dateTime).toLocaleString('es-CL', {
@@ -531,10 +531,10 @@ export const GoogleWorkspacePanel: React.FC<GoogleWorkspacePanelProps> = ({
                         className="flex items-center justify-between gap-3 py-2.5 text-sm"
                       >
                         <div className="min-w-0">
-                          <p className="truncate font-medium text-[#1C1B18] dark:text-[#F4F4F0]">
+                          <p className="truncate font-medium text-[#0F172A] dark:text-[#F1F5F9]">
                             {ev.summary || '(Sin título)'}
                           </p>
-                          <p className="font-mono text-xs text-[#64615A] dark:text-[#A3A199]">
+                          <p className="font-mono text-xs text-[#64748B] dark:text-[#94A3B8]">
                             {startStr}
                             {ev.location ? ` · ${ev.location}` : ''}
                           </p>
@@ -545,7 +545,7 @@ export const GoogleWorkspacePanel: React.FC<GoogleWorkspacePanelProps> = ({
                               href={ev.htmlLink}
                               target="_blank"
                               rel="noopener noreferrer"
-                              className="rounded-md p-1.5 text-[#64615A] hover:bg-[#F6F5F2] hover:text-[#1C1B18] dark:text-[#A3A199] dark:hover:bg-[#2A2A27] dark:hover:text-[#F4F4F0]"
+                              className="rounded-md p-1.5 text-[#64748B] hover:bg-[#F8FAFC] hover:text-[#0F172A] dark:text-[#94A3B8] dark:hover:bg-[#1E293B] dark:hover:text-[#F1F5F9]"
                               aria-label="Abrir evento en Google Calendar"
                             >
                               <ExternalLink className="h-3.5 w-3.5" />
@@ -554,7 +554,7 @@ export const GoogleWorkspacePanel: React.FC<GoogleWorkspacePanelProps> = ({
                           <button
                             type="button"
                             onClick={() => requestDeleteEvent(ev)}
-                            className="rounded-md p-1.5 text-[#64615A] hover:bg-[#E07A5F]/15 hover:text-[#9C3B22] dark:text-[#A3A199] dark:hover:text-[#E07A5F]"
+                            className="rounded-md p-1.5 text-[#64748B] hover:bg-[#EF4444]/15 hover:text-[#B91C1C] dark:text-[#94A3B8] dark:hover:text-[#EF4444]"
                             aria-label="Eliminar evento"
                           >
                             <Trash2 className="h-3.5 w-3.5" />

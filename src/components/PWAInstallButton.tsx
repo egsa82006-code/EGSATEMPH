@@ -37,8 +37,8 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
         onClick={handleClick}
         className={`inline-flex items-center gap-1.5 rounded-lg border transition-colors whitespace-nowrap shrink-0 ${
           isInstallable
-            ? 'border-[#1C1B18] bg-[#1C1B18] px-3 py-2 text-xs font-medium text-[#F6F5F2] hover:bg-[#33312C] dark:border-[#F4F4F0] dark:bg-[#F4F4F0] dark:text-[#141413] dark:hover:bg-[#E0DFDA]'
-            : 'border-[#E5E2DC] bg-white px-3 py-2 text-xs font-medium text-[#1C1B18] hover:bg-[#ECEAE3] dark:border-[#32322E] dark:bg-[#20201E] dark:text-[#F4F4F0] dark:hover:bg-[#2A2A27]'
+            ? 'border-[#0F172A] bg-[#0F172A] px-3 py-2 text-xs font-medium text-[#F8FAFC] hover:bg-[#1E293B] dark:border-[#F1F5F9] dark:bg-[#F1F5F9] dark:text-[#0B1120] dark:hover:bg-[#E2E8F0]'
+            : 'border-[#E2E8F0] bg-white px-3 py-2 text-xs font-medium text-[#0F172A] hover:bg-[#E2E8F0] dark:border-[#1F2937] dark:bg-[#111827] dark:text-[#F1F5F9] dark:hover:bg-[#1E293B]'
         }`}
         title="Instalar aplicación en celular, tablet o computadora"
       >
@@ -53,23 +53,23 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
           aria-modal="true"
           aria-labelledby="pwa-guide-title"
         >
-          <div className="w-full max-w-md rounded-2xl border border-[#E5E2DC] bg-white p-6 shadow-xl dark:border-[#32322E] dark:bg-[#20201E]">
+          <div className="w-full max-w-md rounded-2xl border border-[#E2E8F0] bg-white p-6 shadow-xl dark:border-[#1F2937] dark:bg-[#111827]">
             <div className="flex items-start justify-between gap-3">
               <div>
                 <h3
                   id="pwa-guide-title"
-                  className="font-display text-lg font-semibold text-[#1C1B18] dark:text-[#F4F4F0]"
+                  className="font-display text-lg font-semibold text-[#0F172A] dark:text-[#F1F5F9]"
                 >
                   Instalar TermoPuerto en dispositivo
                 </h3>
-                <p className="mt-1 text-xs text-[#64615A] dark:text-[#A3A199]">
+                <p className="mt-1 text-xs text-[#64748B] dark:text-[#94A3B8]">
                   Úsala como aplicación directa en tablets de bodega o teléfonos de muelle.
                 </p>
               </div>
               <button
                 type="button"
                 onClick={() => setShowGuide(false)}
-                className="rounded-lg p-1.5 text-[#64615A] hover:bg-[#F6F5F2] dark:text-[#A3A199] dark:hover:bg-[#2A2A27]"
+                className="rounded-lg p-1.5 text-[#64748B] hover:bg-[#F8FAFC] dark:text-[#94A3B8] dark:hover:bg-[#1E293B]"
                 aria-label="Cerrar guía de instalación"
               >
                 <X className="h-4 w-4" />
@@ -77,7 +77,7 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
             </div>
 
             {isIOS ? (
-              <ol className="mt-4 space-y-2.5 text-sm text-[#43403A] dark:text-[#D5D2CA]">
+              <ol className="mt-4 space-y-2.5 text-sm text-[#334155] dark:text-[#CBD5E1]">
                 <li>
                   1. Toca el botón <strong>Compartir</strong> en la barra inferior de Safari.
                 </li>
@@ -89,7 +89,7 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
                 </li>
               </ol>
             ) : (
-              <ol className="mt-4 space-y-2.5 text-sm text-[#43403A] dark:text-[#D5D2CA]">
+              <ol className="mt-4 space-y-2.5 text-sm text-[#334155] dark:text-[#CBD5E1]">
                 <li>
                   1. Abre el sistema directamente en su URL principal (fuera de vista previa embebida) usando Chrome o Edge.
                 </li>
@@ -105,7 +105,7 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
             <button
               type="button"
               onClick={() => setShowGuide(false)}
-              className="mt-5 w-full rounded-xl bg-[#1C1B18] py-2.5 text-sm font-medium text-[#F6F5F2] transition-colors hover:bg-[#33312C] dark:bg-[#F4F4F0] dark:text-[#141413] dark:hover:bg-[#E0DFDA]"
+              className="mt-5 w-full rounded-xl bg-[#0F172A] py-2.5 text-sm font-medium text-[#F8FAFC] transition-colors hover:bg-[#1E293B] dark:bg-[#F1F5F9] dark:text-[#0B1120] dark:hover:bg-[#E2E8F0]"
             >
               Entendido
             </button>

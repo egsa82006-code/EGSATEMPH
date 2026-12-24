@@ -17,13 +17,14 @@ import {
   AssignedLocation,
   InspectionRecord,
   LOCATION_POINTS,
+  RecordStatus,
   isRecordAssigned,
   isRecordReturned,
   isRecordUnassigned,
   toCelsius,
 } from '../types/inventory';
 import { LocationLabel, StatusLabel } from './StatusIndicator';
-import { AdminCharts } from './AdminCharts';
+import { ThermalTrendChart } from './AdminCharts';
 import { EditRecordModal, EditRecordPatch } from './EditRecordModal';
 import { ConfirmDialog } from './ConfirmDialog';
 import { ReturnAssignmentModal } from './ReturnAssignmentModal';
@@ -50,6 +51,18 @@ interface AdminDashboardViewProps {
 }
 
 const PAGE_SIZE = 8;
+
+const STATUS_BAR_CLASS: Record<RecordStatus, string> = {
+  Normal: 'bg-[#22C55E]',
+  Advertencia: 'bg-[#F59E0B]',
+  Alerta: 'bg-[#EF4444]',
+};
+
+const STATUS_TEXT_CLASS: Record<RecordStatus, string> = {
+  Normal: 'text-[#15803D] dark:text-[#4ADE80]',
+  Advertencia: 'text-[#B45309] dark:text-[#FBBF24]',
+  Alerta: 'text-[#B91C1C] dark:text-[#F87171]',
+};
 
 export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
   records,
@@ -112,7 +125,6 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
     });
   }, [records, vesselFilter, locationFilter, dateFrom, dateTo, searchQuery]);
 
-  // Reset to page 1 when filters change
   const totalPages = Math.max(1, Math.ceil(filteredRecords.length / PAGE_SIZE));
   const safePage = Math.min(currentPage, totalPages);
   const paginatedRecords = filteredRecords.slice(
@@ -120,40 +132,47 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
     safePage * PAGE_SIZE
   );
 
-  // KPIs
+  // Opción B Row 1: 4 bold Silo/Bodega telemetry cards using latest reading per location
+  const siloCards = useMemo(() => {
+    return LOCATION_POINTS.map((loc) => {
+      const subset = filteredRecords
+        .filter((r) => r.ubicacion === loc)
+        .sort((a, b) => `${b.fecha} ${b.hora}`.localeCompare(`${a.fecha} ${a.hora}`));
+      const latest = subset[0] ?? null;
+      if (!latest) {
+        return {
+          loc,
+          count: 0,
+          latestTempC: null as number | null,
+          latestHum: null as number | null,
+          status: null as RecordStatus | null,
+          barPct: 0,
+        };
+      }
+      const tempC = Number(toCelsius(latest.temperatura, latest.unidadTemp).toFixed(1));
+      return {
+        loc,
+        count: subset.length,
+        latestTempC: tempC,
+        latestHum: Number(latest.humedad.toFixed(1)),
+        status: latest.estado,
+        barPct: Math.max(8, Math.min(100, Math.round((tempC / 42) * 100))),
+      };
+    });
+  }, [filteredRecords]);
+
   const kpis = useMemo(() => {
     if (filteredRecords.length === 0) {
-      return {
-        avgTemp: null as number | null,
-        minTemp: null as number | null,
-        maxTemp: null as number | null,
-        avgHum: null as number | null,
-        alertCount: 0,
-        warningCount: 0,
-        breakdown: LOCATION_POINTS.map((loc) => ({ loc, count: 0 })),
-      };
+      return { avgTemp: null as number | null, avgHum: null as number | null, alertCount: 0, warningCount: 0 };
     }
-
     const tempsC = filteredRecords.map((r) => toCelsius(r.temperatura, r.unidadTemp));
-    const avgTemp = tempsC.reduce((a, b) => a + b, 0) / tempsC.length;
-    const minTemp = Math.min(...tempsC);
-    const maxTemp = Math.max(...tempsC);
-    const avgHum = filteredRecords.reduce((a, r) => a + r.humedad, 0) / filteredRecords.length;
-    const alertCount = filteredRecords.filter((r) => r.estado === 'Alerta').length;
-    const warningCount = filteredRecords.filter((r) => r.estado === 'Advertencia').length;
-    const breakdown = LOCATION_POINTS.map((loc) => ({
-      loc,
-      count: filteredRecords.filter((r) => r.ubicacion === loc).length,
-    }));
-
     return {
-      avgTemp: Number(avgTemp.toFixed(1)),
-      minTemp: Number(minTemp.toFixed(1)),
-      maxTemp: Number(maxTemp.toFixed(1)),
-      avgHum: Number(avgHum.toFixed(1)),
-      alertCount,
-      warningCount,
-      breakdown,
+      avgTemp: Number((tempsC.reduce((a, b) => a + b, 0) / tempsC.length).toFixed(1)),
+      avgHum: Number(
+        (filteredRecords.reduce((a, r) => a + r.humedad, 0) / filteredRecords.length).toFixed(1)
+      ),
+      alertCount: filteredRecords.filter((r) => r.estado === 'Alerta').length,
+      warningCount: filteredRecords.filter((r) => r.estado === 'Advertencia').length,
     };
   }, [filteredRecords]);
 
@@ -176,9 +195,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
         const res = await apiFetch(`/api/records/${encodeURIComponent(deletingRecord.id)}`, {
           method: 'DELETE',
         });
-        if (!res.ok) {
-          throw new Error('No se pudo eliminar el registro.');
-        }
+        if (!res.ok) throw new Error('No se pudo eliminar el registro.');
       }
       onRecordDeleted(deletingRecord.id);
       setDeletingRecord(null);
@@ -222,19 +239,79 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
   };
 
   return (
-    <div className="space-y-6">
-      {/* Header + Export CTA */}
-      <div className="flex flex-wrap items-end justify-between gap-4 border-b border-[#E5E2DC] pb-5 dark:border-[#32322E]">
-        <div>
-          <h1 className="font-display text-2xl font-semibold tracking-tight text-[#1C1B18] dark:text-[#F4F4F0]">
-            Dashboard Ejecutivo de Trazabilidad
-          </h1>
-          <p className="mt-1 text-sm text-[#64615A] dark:text-[#A3A199]">
-            Monitoreo consolidado de temperatura y humedad por embarcación, silo y bodega.
-          </p>
+    <div className="space-y-5">
+      {/* Compact Filter + Export Toolbar */}
+      <section className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[#E2E8F0] bg-white p-3.5 dark:border-[#1F2937] dark:bg-[#111827]">
+        <div className="flex flex-wrap items-center gap-2.5">
+          <select
+            aria-label="Filtrar por barco"
+            value={vesselFilter}
+            onChange={(e) => {
+              setVesselFilter(e.target.value);
+              setCurrentPage(1);
+            }}
+            className="rounded-lg border border-[#E2E8F0] bg-[#F8FAFC] px-3 py-1.5 text-xs font-medium text-[#0F172A] outline-none focus:border-[#3B82F6] dark:border-[#1F2937] dark:bg-[#0B1120] dark:text-[#F1F5F9]"
+          >
+            <option value="Todos">Barco: Todos</option>
+            {vessels.map((v) => (
+              <option key={v} value={v}>
+                {v}
+              </option>
+            ))}
+          </select>
+
+          <select
+            aria-label="Filtrar por ubicación"
+            value={locationFilter}
+            onChange={(e) => {
+              setLocationFilter(e.target.value as 'Todos' | AssignedLocation);
+              setCurrentPage(1);
+            }}
+            className="rounded-lg border border-[#E2E8F0] bg-[#F8FAFC] px-3 py-1.5 text-xs font-medium text-[#0F172A] outline-none focus:border-[#3B82F6] dark:border-[#1F2937] dark:bg-[#0B1120] dark:text-[#F1F5F9]"
+          >
+            <option value="Todos">Ubicación: Todas</option>
+            {LOCATION_POINTS.map((loc) => (
+              <option key={loc} value={loc}>
+                {loc}
+              </option>
+            ))}
+            <option value="Sin asignar">Sin asignar</option>
+          </select>
+
+          <input
+            type="date"
+            aria-label="Fecha desde"
+            value={dateFrom}
+            onChange={(e) => {
+              setDateFrom(e.target.value);
+              setCurrentPage(1);
+            }}
+            className="rounded-lg border border-[#E2E8F0] bg-[#F8FAFC] px-2.5 py-1.5 font-mono text-xs text-[#0F172A] outline-none focus:border-[#3B82F6] dark:border-[#1F2937] dark:bg-[#0B1120] dark:text-[#F1F5F9]"
+          />
+          <input
+            type="date"
+            aria-label="Fecha hasta"
+            value={dateTo}
+            onChange={(e) => {
+              setDateTo(e.target.value);
+              setCurrentPage(1);
+            }}
+            className="rounded-lg border border-[#E2E8F0] bg-[#F8FAFC] px-2.5 py-1.5 font-mono text-xs text-[#0F172A] outline-none focus:border-[#3B82F6] dark:border-[#1F2937] dark:bg-[#0B1120] dark:text-[#F1F5F9]"
+          />
+
+          {(vesselFilter !== 'Todos' || locationFilter !== 'Todos' || dateFrom || dateTo || searchQuery) && (
+            <button
+              type="button"
+              onClick={handleResetFilters}
+              className="inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-medium text-[#64748B] transition-colors hover:bg-[#F1F5F9] hover:text-[#0F172A] dark:text-[#94A3B8] dark:hover:bg-[#1E293B] dark:hover:text-[#F1F5F9]"
+            >
+              <RotateCcw className="h-3.5 w-3.5" />
+              <span>Limpiar</span>
+            </button>
+          )}
         </div>
 
-        <div className="flex flex-wrap items-center gap-2.5">
+        <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
             onClick={() => {
@@ -242,10 +319,10 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
               if (isEmbeddedIframe()) setDownloadHint(true);
             }}
             disabled={filteredRecords.length === 0}
-            className="inline-flex items-center gap-2 rounded-xl bg-[#1C1B18] px-4 py-2.5 text-sm font-medium text-[#F6F5F2] transition-colors hover:bg-[#33312C] disabled:opacity-40 dark:bg-[#F4F4F0] dark:text-[#141413] dark:hover:bg-[#E0DFDA]"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-[#E2E8F0] bg-[#F8FAFC] px-3 py-1.5 text-xs font-medium text-[#0F172A] transition-colors hover:bg-[#E2E8F0] disabled:opacity-40 dark:border-[#273549] dark:bg-[#162033] dark:text-[#F1F5F9] dark:hover:bg-[#1E293B]"
           >
-            <FileSpreadsheet className="h-4 w-4" />
-            <span>Exportar Cuadro a Excel / Sheets</span>
+            <FileSpreadsheet className="h-3.5 w-3.5 text-[#22C55E]" />
+            <span>Excel</span>
           </button>
           <button
             type="button"
@@ -254,101 +331,59 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
               if (isEmbeddedIframe()) setDownloadHint(true);
             }}
             disabled={filteredRecords.length === 0}
-            className="inline-flex items-center gap-1.5 rounded-xl border border-[#E5E2DC] bg-white px-3.5 py-2.5 text-sm font-medium text-[#1C1B18] transition-colors hover:bg-[#F6F5F2] disabled:opacity-40 dark:border-[#32322E] dark:bg-[#20201E] dark:text-[#F4F4F0] dark:hover:bg-[#2A2A27]"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-[#E2E8F0] bg-[#F8FAFC] px-3 py-1.5 text-xs font-medium text-[#0F172A] transition-colors hover:bg-[#E2E8F0] disabled:opacity-40 dark:border-[#273549] dark:bg-[#162033] dark:text-[#F1F5F9] dark:hover:bg-[#1E293B]"
           >
-            <Download className="h-4 w-4" />
+            <Download className="h-3.5 w-3.5" />
             <span>CSV</span>
           </button>
           {onOpenReports && (
             <button
               type="button"
               onClick={() => onOpenReports(vesselFilter, dateFrom, dateTo)}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-[#E5E2DC] bg-white px-3.5 py-2.5 text-sm font-medium text-[#1C1B18] transition-colors hover:bg-[#F6F5F2] dark:border-[#32322E] dark:bg-[#20201E] dark:text-[#F4F4F0] dark:hover:bg-[#2A2A27]"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-[#E2E8F0] bg-[#F8FAFC] px-3 py-1.5 text-xs font-medium text-[#0F172A] transition-colors hover:bg-[#E2E8F0] dark:border-[#273549] dark:bg-[#162033] dark:text-[#F1F5F9] dark:hover:bg-[#1E293B]"
             >
-              <Printer className="h-4 w-4" />
-              <span>Reporte PDF / Imprimir</span>
+              <Printer className="h-3.5 w-3.5" />
+              <span>PDF</span>
             </button>
           )}
           {onOpenBackup && (
             <button
               type="button"
               onClick={onOpenBackup}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-[#E5E2DC] bg-white px-3.5 py-2.5 text-sm font-medium text-[#1C1B18] transition-colors hover:bg-[#F6F5F2] dark:border-[#32322E] dark:bg-[#20201E] dark:text-[#F4F4F0] dark:hover:bg-[#2A2A27]"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-[#E2E8F0] bg-[#F8FAFC] px-3 py-1.5 text-xs font-medium text-[#0F172A] transition-colors hover:bg-[#E2E8F0] dark:border-[#273549] dark:bg-[#162033] dark:text-[#F1F5F9] dark:hover:bg-[#1E293B]"
             >
-              <HardDrive className="h-4 w-4" />
-              <span>Copia de Seguridad</span>
+              <HardDrive className="h-3.5 w-3.5" />
+              <span>Respaldo</span>
             </button>
           )}
           <button
             type="button"
             onClick={onOpenWorkspace}
-            className="inline-flex items-center gap-1.5 rounded-xl border border-[#E5E2DC] bg-white px-3.5 py-2.5 text-sm font-medium text-[#1C1B18] transition-colors hover:bg-[#F6F5F2] dark:border-[#32322E] dark:bg-[#20201E] dark:text-[#F4F4F0] dark:hover:bg-[#2A2A27]"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-[#E2E8F0] bg-[#F8FAFC] px-3 py-1.5 text-xs font-medium text-[#0F172A] transition-colors hover:bg-[#E2E8F0] dark:border-[#273549] dark:bg-[#162033] dark:text-[#F1F5F9] dark:hover:bg-[#1E293B]"
           >
-            <span>Sincronizar Google Sheets</span>
+            <span>Sheets</span>
           </button>
         </div>
-      </div>
+      </section>
 
       {downloadHint && onOpenBackup && (
         <div
           role="status"
-          className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#D4A373]/50 bg-[#D4A373]/15 px-4 py-3 text-xs text-[#43403A] dark:border-[#D4A373]/30 dark:bg-[#D4A373]/10 dark:text-[#D5D2CA]"
+          className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[#F59E0B]/40 bg-[#F59E0B]/10 px-4 py-2.5 text-xs text-[#92400E] dark:text-[#FCD34D]"
         >
           <span>
-            Si tu navegador bloqueó la descarga directa del archivo, abre <strong>Copia de Seguridad</strong> para copiar el CSV/JSON al portapapeles o compartirlo.
+            Si tu navegador bloqueó la descarga directa, abre <strong>Respaldo</strong> para copiar el CSV/JSON al portapapeles.
           </span>
           <div className="flex items-center gap-3">
             <button
               type="button"
               onClick={onOpenBackup}
-              className="font-semibold text-[#1C1B18] underline underline-offset-2 dark:text-[#F4F4F0]"
+              className="font-semibold underline underline-offset-2"
             >
               Abrir Respaldo
             </button>
-            <button
-              type="button"
-              onClick={() => setDownloadHint(false)}
-              className="text-[#64615A] hover:text-[#1C1B18] dark:text-[#A3A199]"
-            >
+            <button type="button" onClick={() => setDownloadHint(false)} className="hover:underline">
               Cerrar
-            </button>
-          </div>
-        </div>
-      )}
-
-      {/* Pending & Returned Assignment Callout Banner */}
-      {(pendingAssignCount > 0 || returnedAssignCount > 0) && (
-        <div className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-[#D4A373]/50 bg-[#D4A373]/15 px-5 py-4 text-sm dark:border-[#D4A373]/30 dark:bg-[#D4A373]/10">
-          <div>
-            <p className="font-semibold text-[#1C1B18] dark:text-[#F4F4F0]">
-              {pendingAssignCount > 0
-                ? `${pendingAssignCount} medición(es) capturada(s) pendiente(s) de asignar a barco y silo`
-                : `${returnedAssignCount} medición(es) en regreso de asignación por corregir`}
-              {pendingAssignCount > 0 && returnedAssignCount > 0
-                ? ` · ${returnedAssignCount} devuelta(s)`
-                : ''}
-            </p>
-            <p className="mt-0.5 text-xs text-[#64615A] dark:text-[#A3A199]">
-              Revise el listado de mediciones realizadas para vincular cada lectura con su embarcación.
-            </p>
-          </div>
-          <div className="flex flex-wrap items-center gap-2 shrink-0">
-            {returnedAssignCount > 0 && onOpenReturnedQueue && (
-              <button
-                type="button"
-                onClick={onOpenReturnedQueue}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-[#D4A373]/60 bg-white px-3.5 py-2 text-xs font-medium text-[#7A4E21] transition-colors hover:bg-[#FAF9F6] dark:bg-[#20201E] dark:text-[#D4A373]"
-              >
-                <Undo2 className="h-3.5 w-3.5" />
-                <span>Ver Devueltas ({returnedAssignCount})</span>
-              </button>
-            )}
-            <button
-              type="button"
-              onClick={onOpenAssign}
-              className="rounded-lg bg-[#1C1B18] px-4 py-2 text-xs font-medium text-[#F6F5F2] transition-colors hover:bg-[#33312C] dark:bg-[#F4F4F0] dark:text-[#141413] dark:hover:bg-[#E0DFDA]"
-            >
-              Asignar Mediciones
             </button>
           </div>
         </div>
@@ -357,7 +392,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
       {returnSuccess && (
         <div
           role="status"
-          className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#9CB380]/50 bg-[#9CB380]/15 px-5 py-3 text-xs text-[#2E4618] dark:border-[#9CB380]/30 dark:bg-[#9CB380]/10 dark:text-[#B8CE9C]"
+          className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[#22C55E]/40 bg-[#22C55E]/10 px-4 py-2.5 text-xs text-[#15803D] dark:text-[#4ADE80]"
         >
           <div className="flex items-center gap-2">
             <CheckCircle2 className="h-4 w-4 shrink-0" />
@@ -373,201 +408,156 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                 Ir a Devueltas
               </button>
             )}
-            <button
-              type="button"
-              onClick={() => setReturnSuccess('')}
-              className="hover:underline"
-            >
+            <button type="button" onClick={() => setReturnSuccess('')} className="hover:underline">
               Cerrar
             </button>
           </div>
         </div>
       )}
 
-      {/* Superior Filters */}
-      <section className="rounded-xl border border-[#E5E2DC] bg-white p-5 dark:border-[#32322E] dark:bg-[#20201E]">
-        <div className="flex flex-wrap items-end gap-4">
-          <div className="min-w-[180px] flex-1">
-            <label
-              htmlFor="filter-vessel"
-              className="text-xs font-medium text-[#64615A] dark:text-[#A3A199]"
-            >
-              Barco
-            </label>
-            <select
-              id="filter-vessel"
-              value={vesselFilter}
-              onChange={(e) => {
-                setVesselFilter(e.target.value);
+      {/* Row 1 (Opción B): 4 Bold Silo / Bodega Telemetry Cards */}
+      <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        {siloCards.map((card) => {
+          const isSelected = locationFilter === card.loc;
+          return (
+            <button
+              key={card.loc}
+              type="button"
+              onClick={() => {
+                setLocationFilter(isSelected ? 'Todos' : card.loc);
                 setCurrentPage(1);
               }}
-              className="mt-1.5 w-full rounded-lg border border-[#E5E2DC] bg-[#F6F5F2] px-3 py-2 text-sm text-[#1C1B18] outline-none focus:border-[#1C1B18] dark:border-[#32322E] dark:bg-[#141413] dark:text-[#F4F4F0]"
+              className={`group flex flex-col rounded-lg border p-5 text-left transition-colors ${
+                isSelected
+                  ? 'border-[#3B82F6] bg-white dark:bg-[#152036]'
+                  : 'border-[#E2E8F0] bg-white hover:border-[#CBD5E1] dark:border-[#1F2937] dark:bg-[#111827] dark:hover:border-[#334155]'
+              }`}
             >
-              <option value="Todos">Todos los barcos</option>
-              {vessels.map((v) => (
-                <option key={v} value={v}>
-                  {v}
-                </option>
-              ))}
-            </select>
-          </div>
+              <div className="flex w-full items-center justify-between gap-2 text-xs">
+                <span className="font-medium text-[#0F172A] dark:text-[#E2E8F0]">{card.loc}</span>
+                {card.status ? (
+                  <span className={`font-medium ${STATUS_TEXT_CLASS[card.status]}`}>
+                    {card.status}
+                  </span>
+                ) : (
+                  <span className="text-[#94A3B8]">Sin datos</span>
+                )}
+              </div>
 
-          <div className="flex-2 min-w-[280px]">
-            <span className="block text-xs font-medium text-[#64615A] dark:text-[#A3A199]">
-              Ubicación
-            </span>
-            <div className="mt-1.5 flex flex-wrap gap-1 rounded-lg border border-[#E5E2DC] bg-[#F6F5F2] p-1 dark:border-[#32322E] dark:bg-[#141413]">
-              {(['Todos', ...LOCATION_POINTS, 'Sin asignar'] as const).map((loc) => {
-                const active = locationFilter === loc;
-                return (
-                  <button
-                    key={loc}
-                    type="button"
-                    onClick={() => {
-                      setLocationFilter(loc);
-                      setCurrentPage(1);
-                    }}
-                    className={`rounded-md px-2.5 py-1.5 text-xs font-medium whitespace-nowrap transition-colors ${
-                      active
-                        ? 'bg-white text-[#1C1B18] shadow-xs dark:bg-[#2A2A27] dark:text-[#F4F4F0]'
-                        : 'text-[#64615A] hover:text-[#1C1B18] dark:text-[#A3A199] dark:hover:text-[#F4F4F0]'
-                    }`}
-                  >
-                    {loc}
-                  </button>
-                );
-              })}
+              <div className="mt-3 font-mono text-3xl font-semibold tracking-tight tabular-nums text-[#0F172A] dark:text-[#F1F5F9]">
+                {card.latestTempC !== null ? `${card.latestTempC.toFixed(1)} °C` : '—'}
+              </div>
+
+              <div className="mt-3 h-1.5 w-full overflow-hidden rounded-full bg-[#E2E8F0] dark:bg-[#1F2937]">
+                <div
+                  className={`h-full rounded-full transition-all duration-300 ${
+                    card.status ? STATUS_BAR_CLASS[card.status] : 'bg-transparent'
+                  }`}
+                  style={{ width: `${card.barPct}%` }}
+                />
+              </div>
+
+              <div className="mt-3 flex w-full items-center justify-between text-xs text-[#64748B] dark:text-[#94A3B8]">
+                <span className="font-mono tabular-nums">
+                  {card.latestHum !== null ? `Humedad ${card.latestHum.toFixed(1)}%` : 'Sin lectura'}
+                </span>
+                <span className="font-mono tabular-nums">{card.count} reg.</span>
+              </div>
+            </button>
+          );
+        })}
+      </section>
+
+      {/* Row 2 (Opción B): Trend Chart (2/3) + Cola de Asignación (1/3) */}
+      <section className="grid gap-4 lg:grid-cols-12">
+        <div className="lg:col-span-8">
+          <ThermalTrendChart records={filteredRecords} />
+        </div>
+
+        <aside className="flex flex-col justify-between rounded-lg border border-[#E2E8F0] bg-white p-5 dark:border-[#1F2937] dark:bg-[#111827] lg:col-span-4">
+          <div>
+            <h3 className="font-display text-sm font-semibold text-[#0F172A] dark:text-[#F1F5F9]">
+              Cola de Asignación
+            </h3>
+            <p className="mt-0.5 text-xs text-[#64748B] dark:text-[#94A3B8]">
+              Lecturas listas para vincular a embarcación y silo
+            </p>
+
+            <div className="mt-5 grid grid-cols-2 divide-x divide-[#E2E8F0] rounded-lg border border-[#E2E8F0] bg-[#F8FAFC] dark:divide-[#1F2937] dark:border-[#1F2937] dark:bg-[#0B1120]">
+              <div className="px-4 py-4 text-center">
+                <div className="font-mono text-3xl font-semibold tabular-nums text-[#0F172A] dark:text-[#F1F5F9]">
+                  {pendingAssignCount}
+                </div>
+                <div className="mt-1 text-xs text-[#64748B] dark:text-[#94A3B8]">Sin asignar</div>
+              </div>
+              <div className="px-4 py-4 text-center">
+                <div className="font-mono text-3xl font-semibold tabular-nums text-[#B45309] dark:text-[#FBBF24]">
+                  {returnedAssignCount}
+                </div>
+                <div className="mt-1 text-xs text-[#64748B] dark:text-[#94A3B8]">Devueltas</div>
+              </div>
+            </div>
+
+            <div className="mt-4 space-y-2 border-t border-[#E2E8F0] pt-4 text-xs dark:border-[#1F2937]">
+              <div className="flex items-center justify-between">
+                <span className="text-[#64748B] dark:text-[#94A3B8]">Promedio filtrado</span>
+                <span className="font-mono font-medium tabular-nums text-[#0F172A] dark:text-[#F1F5F9]">
+                  {kpis.avgTemp !== null ? `${kpis.avgTemp}°C · ${kpis.avgHum}%` : '—'}
+                </span>
+              </div>
+              <div className="flex items-center justify-between">
+                <span className="text-[#64748B] dark:text-[#94A3B8]">Alertas / Advertencias</span>
+                <span className="font-mono font-medium tabular-nums">
+                  <span className="text-[#B91C1C] dark:text-[#F87171]">{kpis.alertCount}</span>
+                  <span className="text-[#64748B] dark:text-[#94A3B8]"> / </span>
+                  <span className="text-[#B45309] dark:text-[#FBBF24]">{kpis.warningCount}</span>
+                </span>
+              </div>
+              <div className="flex items-center justify-between">
+                <span className="text-[#64748B] dark:text-[#94A3B8]">Total en tabla</span>
+                <span className="font-mono font-medium tabular-nums text-[#0F172A] dark:text-[#F1F5F9]">
+                  {filteredRecords.length} de {records.length}
+                </span>
+              </div>
             </div>
           </div>
 
-          <div>
-            <label
-              htmlFor="filter-from"
-              className="text-xs font-medium text-[#64615A] dark:text-[#A3A199]"
+          <div className="mt-5 flex flex-col gap-2">
+            <button
+              type="button"
+              onClick={onOpenAssign}
+              className="w-full rounded-lg bg-[#2563EB] px-4 py-2 text-xs font-semibold text-white transition-colors hover:bg-[#1D4ED8] dark:bg-[#3B82F6] dark:hover:bg-[#2563EB]"
             >
-              Desde
-            </label>
-            <input
-              id="filter-from"
-              type="date"
-              value={dateFrom}
-              onChange={(e) => {
-                setDateFrom(e.target.value);
-                setCurrentPage(1);
-              }}
-              className="mt-1.5 block rounded-lg border border-[#E5E2DC] bg-[#F6F5F2] px-3 py-2 font-mono text-xs text-[#1C1B18] outline-none focus:border-[#1C1B18] dark:border-[#32322E] dark:bg-[#141413] dark:text-[#F4F4F0]"
-            />
+              Asignar Mediciones
+            </button>
+            {onOpenReturnedQueue && (
+              <button
+                type="button"
+                onClick={onOpenReturnedQueue}
+                className="w-full rounded-lg border border-[#E2E8F0] bg-[#F8FAFC] px-4 py-2 text-xs font-medium text-[#0F172A] transition-colors hover:bg-[#E2E8F0] dark:border-[#273549] dark:bg-[#162033] dark:text-[#F1F5F9] dark:hover:bg-[#1E293B]"
+              >
+                Revisar Devueltas ({returnedAssignCount})
+              </button>
+            )}
           </div>
-
-          <div>
-            <label
-              htmlFor="filter-to"
-              className="text-xs font-medium text-[#64615A] dark:text-[#A3A199]"
-            >
-              Hasta
-            </label>
-            <input
-              id="filter-to"
-              type="date"
-              value={dateTo}
-              onChange={(e) => {
-                setDateTo(e.target.value);
-                setCurrentPage(1);
-              }}
-              className="mt-1.5 block rounded-lg border border-[#E5E2DC] bg-[#F6F5F2] px-3 py-2 font-mono text-xs text-[#1C1B18] outline-none focus:border-[#1C1B18] dark:border-[#32322E] dark:bg-[#141413] dark:text-[#F4F4F0]"
-            />
-          </div>
-
-          <button
-            type="button"
-            onClick={handleResetFilters}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-[#E5E2DC] bg-white px-3 py-2 text-xs font-medium text-[#64615A] transition-colors hover:bg-[#F6F5F2] hover:text-[#1C1B18] dark:border-[#32322E] dark:bg-[#20201E] dark:text-[#A3A199] dark:hover:bg-[#2A2A27] dark:hover:text-[#F4F4F0]"
-          >
-            <RotateCcw className="h-3.5 w-3.5" />
-            <span>Limpiar</span>
-          </button>
-        </div>
+        </aside>
       </section>
 
-      {/* KPI Cards */}
-      <section className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <div className="rounded-xl border border-[#E5E2DC] bg-white p-5 dark:border-[#32322E] dark:bg-[#20201E]">
-          <p className="text-xs font-medium text-[#64615A] dark:text-[#A3A199]">
-            Temperatura Promedio
-          </p>
-          <p className="mt-2 font-mono text-3xl font-semibold text-[#1C1B18] dark:text-[#F4F4F0]">
-            {kpis.avgTemp !== null ? `${kpis.avgTemp} °C` : '—'}
-          </p>
-          <p className="mt-2 font-mono text-xs text-[#64615A] dark:text-[#A3A199]">
-            {kpis.minTemp !== null
-              ? `Mín ${kpis.minTemp}°C · Máx ${kpis.maxTemp}°C`
-              : 'Sin lecturas en rango'}
-          </p>
-        </div>
-
-        <div className="rounded-xl border border-[#E5E2DC] bg-white p-5 dark:border-[#32322E] dark:bg-[#20201E]">
-          <p className="text-xs font-medium text-[#64615A] dark:text-[#A3A199]">
-            Humedad Relativa Promedio
-          </p>
-          <p className="mt-2 font-mono text-3xl font-semibold text-[#1C1B18] dark:text-[#F4F4F0]">
-            {kpis.avgHum !== null ? `${kpis.avgHum} %` : '—'}
-          </p>
-          <p className="mt-2 text-xs text-[#64615A] dark:text-[#A3A199]">
-            {kpis.alertCount > 0
-              ? `${kpis.alertCount} alerta(s) · ${kpis.warningCount} advertencia(s)`
-              : kpis.warningCount > 0
-              ? `${kpis.warningCount} lectura(s) en advertencia`
-              : 'Rangos operativos estables'}
-          </p>
-        </div>
-
-        <div className="rounded-xl border border-[#E5E2DC] bg-white p-5 dark:border-[#32322E] dark:bg-[#20201E]">
-          <p className="text-xs font-medium text-[#64615A] dark:text-[#A3A199]">
-            Total de Mediciones
-          </p>
-          <p className="mt-2 font-mono text-3xl font-semibold text-[#1C1B18] dark:text-[#F4F4F0]">
-            {filteredRecords.length}
-          </p>
-          <p className="mt-2 text-xs text-[#64615A] dark:text-[#A3A199]">
-            De {records.length} registro(s) en base histórica
-          </p>
-        </div>
-
-        <div className="rounded-xl border border-[#E5E2DC] bg-white p-5 dark:border-[#32322E] dark:bg-[#20201E]">
-          <p className="text-xs font-medium text-[#64615A] dark:text-[#A3A199]">
-            Desglose por Silo / Bodega
-          </p>
-          <dl className="mt-2.5 grid grid-cols-2 gap-x-4 gap-y-1.5 text-xs">
-            {kpis.breakdown.map((item) => (
-              <div key={item.loc} className="flex items-center justify-between">
-                <dt className="truncate text-[#64615A] dark:text-[#A3A199]">{item.loc}</dt>
-                <dd className="font-mono font-semibold text-[#1C1B18] dark:text-[#F4F4F0]">
-                  {item.count}
-                </dd>
-              </div>
-            ))}
-          </dl>
-        </div>
-      </section>
-
-      {/* Minimalist Charts */}
-      <AdminCharts records={filteredRecords} />
-
-      {/* Detailed Table */}
-      <section className="rounded-xl border border-[#E5E2DC] bg-white dark:border-[#32322E] dark:bg-[#20201E]">
-        <div className="flex flex-wrap items-center justify-between gap-4 border-b border-[#E5E2DC] p-5 dark:border-[#32322E]">
+      {/* Row 3 (Opción B): High-Density Base de Datos Consolidada */}
+      <section className="rounded-lg border border-[#E2E8F0] bg-white dark:border-[#1F2937] dark:bg-[#111827]">
+        <div className="flex flex-wrap items-center justify-between gap-4 border-b border-[#E2E8F0] px-5 py-4 dark:border-[#1F2937]">
           <div>
-            <h2 className="font-display text-base font-semibold text-[#1C1B18] dark:text-[#F4F4F0]">
+            <h2 className="font-display text-sm font-semibold text-[#0F172A] dark:text-[#F1F5F9]">
               Base de Datos Consolidada
             </h2>
-            <p className="mt-0.5 text-xs text-[#64615A] dark:text-[#A3A199]">
-              Tabla auditada lista para exportación a Excel y Google Sheets
+            <p className="mt-0.5 text-xs text-[#64748B] dark:text-[#94A3B8]">
+              Registro histórico auditado listo para Excel y Google Sheets
             </p>
           </div>
 
           <div className="flex w-full flex-wrap items-center gap-2.5 sm:w-auto">
-            <div className="relative w-full sm:w-72">
-              <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#64615A] dark:text-[#A3A199]" />
+            <div className="relative w-full sm:w-64">
+              <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#64748B] dark:text-[#94A3B8]" />
               <input
                 type="search"
                 value={searchQuery}
@@ -576,7 +566,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                   setCurrentPage(1);
                 }}
                 placeholder="Buscar ID, barco u observación..."
-                className="w-full rounded-lg border border-[#E5E2DC] bg-[#F6F5F2] py-2 pl-9 pr-3 text-sm text-[#1C1B18] outline-none focus:border-[#1C1B18] dark:border-[#32322E] dark:bg-[#141413] dark:text-[#F4F4F0]"
+                className="w-full rounded-lg border border-[#E2E8F0] bg-[#F8FAFC] py-1.5 pl-8 pr-3 text-xs text-[#0F172A] outline-none focus:border-[#3B82F6] dark:border-[#1F2937] dark:bg-[#0B1120] dark:text-[#F1F5F9]"
               />
             </div>
 
@@ -584,42 +574,42 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
               <button
                 type="button"
                 onClick={() => setConfirmClearAllOpen(true)}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-[#E07A5F]/40 bg-[#E07A5F]/10 px-3 py-2 text-xs font-medium text-[#9C3B22] transition-colors hover:bg-[#E07A5F]/20 dark:border-[#E07A5F]/30 dark:text-[#E07A5F] dark:hover:bg-[#E07A5F]/20"
+                className="inline-flex items-center gap-1.5 rounded-lg border border-[#EF4444]/35 bg-[#EF4444]/10 px-3 py-1.5 text-xs font-medium text-[#B91C1C] transition-colors hover:bg-[#EF4444]/20 dark:text-[#F87171]"
               >
                 <Trash2 className="h-3.5 w-3.5" />
-                <span>Vaciar Mediciones</span>
+                <span>Vaciar</span>
               </button>
             )}
           </div>
         </div>
 
         {loading ? (
-          <div className="space-y-3 p-6">
+          <div className="space-y-2.5 p-5">
             {[1, 2, 3, 4].map((row) => (
               <div
                 key={row}
-                className="h-10 w-full animate-pulse rounded-lg bg-[#F6F5F2] dark:bg-[#141413]"
+                className="h-10 w-full animate-pulse rounded-md bg-[#F1F5F9] dark:bg-[#0B1120]"
               />
             ))}
           </div>
         ) : paginatedRecords.length === 0 ? (
           <div className="flex flex-col items-center justify-center px-6 py-12 text-center">
-            <p className="text-sm font-medium text-[#1C1B18] dark:text-[#F4F4F0]">
+            <p className="text-sm font-medium text-[#0F172A] dark:text-[#F1F5F9]">
               {records.length === 0
                 ? 'Aún no hay mediciones registradas.'
                 : 'No hay registros que coincidan con los filtros aplicados.'}
             </p>
-            <p className="mt-1 text-xs text-[#64615A] dark:text-[#A3A199]">
+            <p className="mt-1 text-xs text-[#64748B] dark:text-[#94A3B8]">
               {records.length === 0
-                ? 'Capture una nueva medición en campo o restaure una Copia de Seguridad para comenzar.'
-                : 'Ajuste los filtros superiores o capture una nueva medición en campo.'}
+                ? 'Capture una nueva medición en campo o restaure un respaldo para comenzar.'
+                : 'Ajuste los filtros superiores o capture una nueva medición.'}
             </p>
-            <div className="mt-4 flex items-center gap-3">
+            <div className="mt-4 flex items-center gap-2.5">
               {records.length > 0 && (
                 <button
                   type="button"
                   onClick={handleResetFilters}
-                  className="rounded-lg border border-[#E5E2DC] bg-white px-4 py-2 text-xs font-medium text-[#1C1B18] hover:bg-[#F6F5F2] dark:border-[#32322E] dark:bg-[#20201E] dark:text-[#F4F4F0]"
+                  className="rounded-lg border border-[#E2E8F0] bg-[#F8FAFC] px-4 py-2 text-xs font-medium text-[#0F172A] hover:bg-[#E2E8F0] dark:border-[#273549] dark:bg-[#162033] dark:text-[#F1F5F9]"
                 >
                   Limpiar Filtros
                 </button>
@@ -627,7 +617,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
               <button
                 type="button"
                 onClick={onOpenCapture}
-                className="rounded-lg bg-[#1C1B18] px-4 py-2 text-xs font-medium text-[#F6F5F2] hover:bg-[#33312C] dark:bg-[#F4F4F0] dark:text-[#141413]"
+                className="rounded-lg bg-[#2563EB] px-4 py-2 text-xs font-semibold text-white hover:bg-[#1D4ED8] dark:bg-[#3B82F6]"
               >
                 Nueva Captura
               </button>
@@ -636,10 +626,10 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
         ) : (
           <>
             <div className="overflow-x-auto">
-              <table className="w-full border-collapse text-left text-sm">
+              <table className="w-full border-collapse text-left text-xs">
                 <thead>
-                  <tr className="border-b border-[#E5E2DC] bg-[#FAF9F6] text-xs font-medium text-[#64615A] dark:border-[#32322E] dark:bg-[#191917] dark:text-[#A3A199]">
-                    <th className="px-3 py-3 whitespace-nowrap">ID_Registro</th>
+                  <tr className="border-b border-[#E2E8F0] bg-[#F8FAFC] font-medium text-[#64748B] dark:border-[#1F2937] dark:bg-[#0B1120] dark:text-[#94A3B8]">
+                    <th className="px-3 py-3 whitespace-nowrap">ID Registro</th>
                     <th className="px-2.5 py-3 whitespace-nowrap">Fecha</th>
                     <th className="px-2.5 py-3 whitespace-nowrap">Hora</th>
                     <th className="px-3 py-3 whitespace-nowrap">Barco</th>
@@ -651,55 +641,55 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                     <th className="px-3 py-3 text-right whitespace-nowrap">Acciones</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-[#E5E2DC] dark:divide-[#32322E]">
+                <tbody className="divide-y divide-[#E2E8F0] dark:divide-[#1F2937]">
                   {paginatedRecords.map((r) => {
                     const canReturn = Boolean(onReturnAssignments && isRecordAssigned(r));
                     return (
                       <tr
                         key={r.id}
-                        className="transition-colors hover:bg-[#FAF9F6] dark:hover:bg-[#252522]"
+                        className="transition-colors hover:bg-[#F8FAFC] dark:hover:bg-[#162033]/70"
                       >
-                        <td className="px-3 py-3 font-mono text-xs font-medium whitespace-nowrap text-[#1C1B18] dark:text-[#F4F4F0]">
+                        <td className="px-3 py-2.5 font-mono font-medium whitespace-nowrap text-[#0F172A] dark:text-[#E2E8F0]">
                           {r.id}
                         </td>
-                        <td className="px-2.5 py-3 font-mono text-xs whitespace-nowrap text-[#64615A] dark:text-[#A3A199]">
+                        <td className="px-2.5 py-2.5 font-mono whitespace-nowrap text-[#64748B] dark:text-[#94A3B8]">
                           {r.fecha}
                         </td>
-                        <td className="px-2.5 py-3 font-mono text-xs whitespace-nowrap text-[#64615A] dark:text-[#A3A199]">
+                        <td className="px-2.5 py-2.5 font-mono whitespace-nowrap text-[#64748B] dark:text-[#94A3B8]">
                           {r.hora}
                         </td>
-                        <td className="px-3 py-3 text-xs font-medium whitespace-nowrap text-[#1C1B18] dark:text-[#F4F4F0]">
+                        <td className="px-3 py-2.5 font-medium whitespace-nowrap text-[#0F172A] dark:text-[#F1F5F9]">
                           {isRecordReturned(r) ? (
-                            <span className="inline-flex items-center gap-1 rounded-md bg-[#D4A373]/20 px-1.5 py-0.5 text-[11px] font-semibold text-[#7A4E21] dark:text-[#D4A373]">
-                              <Undo2 className="h-2.5 w-2.5" />
+                            <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#B45309] dark:text-[#FBBF24]">
+                              <Undo2 className="h-3 w-3" />
                               Devuelta
                             </span>
                           ) : (
                             r.barco
                           )}
                         </td>
-                        <td className="px-3 py-3 whitespace-nowrap">
+                        <td className="px-3 py-2.5 whitespace-nowrap">
                           <LocationLabel location={r.ubicacion} />
                         </td>
-                        <td className="px-2.5 py-3 text-right font-mono text-xs font-medium whitespace-nowrap text-[#1C1B18] dark:text-[#F4F4F0]">
+                        <td className="px-2.5 py-2.5 text-right font-mono font-medium tabular-nums whitespace-nowrap text-[#0F172A] dark:text-[#F1F5F9]">
                           {r.temperatura.toFixed(1)} {r.unidadTemp}
                         </td>
-                        <td className="px-2.5 py-3 text-right font-mono text-xs font-medium whitespace-nowrap text-[#1C1B18] dark:text-[#F4F4F0]">
+                        <td className="px-2.5 py-2.5 text-right font-mono font-medium tabular-nums whitespace-nowrap text-[#0F172A] dark:text-[#F1F5F9]">
                           {r.humedad.toFixed(1)}%
                         </td>
-                        <td className="max-w-[180px] truncate px-3 py-3 text-xs text-[#64615A] dark:text-[#A3A199]">
+                        <td className="max-w-[180px] truncate px-3 py-2.5 text-[#64748B] dark:text-[#94A3B8]">
                           {r.observaciones || '—'}
                         </td>
-                        <td className="px-2.5 py-3 whitespace-nowrap">
+                        <td className="px-2.5 py-2.5 whitespace-nowrap">
                           <StatusLabel status={r.estado} />
                         </td>
-                        <td className="px-3 py-3 text-right whitespace-nowrap">
+                        <td className="px-3 py-2.5 text-right whitespace-nowrap">
                           <div className="inline-flex items-center gap-1">
                             {canReturn && (
                               <button
                                 type="button"
                                 onClick={() => setReturningRecord(r)}
-                                className="rounded-md p-1.5 text-[#7A4E21] transition-colors hover:bg-[#D4A373]/20 dark:text-[#D4A373]"
+                                className="rounded-md p-1.5 text-[#B45309] transition-colors hover:bg-[#F59E0B]/15 dark:text-[#FBBF24]"
                                 aria-label={`Regresar ${r.id} a asignación`}
                                 title="Regresar a Asignar Mediciones"
                               >
@@ -709,7 +699,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                             <button
                               type="button"
                               onClick={() => setEditingRecord(r)}
-                              className="rounded-md p-1.5 text-[#64615A] transition-colors hover:bg-[#F6F5F2] hover:text-[#1C1B18] dark:text-[#A3A199] dark:hover:bg-[#2A2A27] dark:hover:text-[#F4F4F0]"
+                              className="rounded-md p-1.5 text-[#64748B] transition-colors hover:bg-[#E2E8F0] hover:text-[#0F172A] dark:text-[#94A3B8] dark:hover:bg-[#1E293B] dark:hover:text-[#F1F5F9]"
                               aria-label={`Editar ${r.id}`}
                               title="Editar"
                             >
@@ -718,7 +708,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                             <button
                               type="button"
                               onClick={() => setDeletingRecord(r)}
-                              className="rounded-md p-1.5 text-[#64615A] transition-colors hover:bg-[#E07A5F]/15 hover:text-[#9C3B22] dark:text-[#A3A199] dark:hover:text-[#E07A5F]"
+                              className="rounded-md p-1.5 text-[#64748B] transition-colors hover:bg-[#EF4444]/15 hover:text-[#B91C1C] dark:text-[#94A3B8] dark:hover:text-[#F87171]"
                               aria-label={`Eliminar ${r.id}`}
                               title="Eliminar"
                             >
@@ -733,9 +723,8 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
               </table>
             </div>
 
-            {/* Pagination Footer */}
-            <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[#E5E2DC] px-5 py-3.5 text-xs text-[#64615A] dark:border-[#32322E] dark:text-[#A3A199]">
-              <span className="font-mono">
+            <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[#E2E8F0] px-5 py-3 text-xs text-[#64748B] dark:border-[#1F2937] dark:text-[#94A3B8]">
+              <span className="font-mono tabular-nums">
                 Mostrando {(safePage - 1) * PAGE_SIZE + 1}–
                 {Math.min(safePage * PAGE_SIZE, filteredRecords.length)} de {filteredRecords.length}
               </span>
@@ -744,19 +733,19 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                   type="button"
                   disabled={safePage <= 1}
                   onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
-                  className="inline-flex items-center gap-1 rounded-md border border-[#E5E2DC] bg-white px-2.5 py-1.5 font-medium text-[#1C1B18] hover:bg-[#F6F5F2] disabled:opacity-40 dark:border-[#32322E] dark:bg-[#20201E] dark:text-[#F4F4F0]"
+                  className="inline-flex items-center gap-1 rounded-md border border-[#E2E8F0] bg-[#F8FAFC] px-2.5 py-1.5 font-medium text-[#0F172A] hover:bg-[#E2E8F0] disabled:opacity-40 dark:border-[#273549] dark:bg-[#162033] dark:text-[#F1F5F9]"
                 >
                   <ChevronLeft className="h-3.5 w-3.5" />
                   <span>Anterior</span>
                 </button>
-                <span className="font-mono">
+                <span className="font-mono tabular-nums">
                   {safePage} / {totalPages}
                 </span>
                 <button
                   type="button"
                   disabled={safePage >= totalPages}
                   onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
-                  className="inline-flex items-center gap-1 rounded-md border border-[#E5E2DC] bg-white px-2.5 py-1.5 font-medium text-[#1C1B18] hover:bg-[#F6F5F2] disabled:opacity-40 dark:border-[#32322E] dark:bg-[#20201E] dark:text-[#F4F4F0]"
+                  className="inline-flex items-center gap-1 rounded-md border border-[#E2E8F0] bg-[#F8FAFC] px-2.5 py-1.5 font-medium text-[#0F172A] hover:bg-[#E2E8F0] disabled:opacity-40 dark:border-[#273549] dark:bg-[#162033] dark:text-[#F1F5F9]"
                 >
                   <span>Siguiente</span>
                   <ChevronRight className="h-3.5 w-3.5" />

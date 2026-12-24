@@ -22,25 +22,25 @@
   }
 }
 
-/* Official Google Sign-In button styling (adapted for light & warm dark theme) */
+/* Official Google Sign-In button styling (adapted for light & maritime dark theme) */
 .gsi-material-button {
   -moz-user-select: none;
   -webkit-user-select: none;
   -ms-user-select: none;
   background-color: #ffffff;
-  border: 1px solid #d8d4cc;
+  border: 1px solid #cbd5e1;
   border-radius: 8px;
   box-sizing: border-box;
-  color: #1c1b18;
+  color: #0f172a;
   cursor: pointer;
   font-family: var(--font-display);
-  font-size: 14px;
+  font-size: 13px;
   font-weight: 500;
-  height: 40px;
+  height: 36px;
   letter-spacing: 0.01em;
   outline: none;
   overflow: hidden;
-  padding: 0 14px;
+  padding: 0 12px;
   position: relative;
   text-align: center;
   transition: background-color 150ms cubic-bezier(0.16, 1, 0.3, 1), border-color 150ms cubic-bezier(0.16, 1, 0.3, 1);
@@ -52,19 +52,19 @@
 }
 
 .dark .gsi-material-button {
-  background-color: #20201e;
-  border-color: #3a3a35;
-  color: #f4f4f0;
+  background-color: #162033;
+  border-color: #273549;
+  color: #f1f5f9;
 }
 
 .gsi-material-button:hover:not(:disabled) {
-  background-color: #f3f1ec;
-  border-color: #c5c0b6;
+  background-color: #f1f5f9;
+  border-color: #94a3b8;
 }
 
 .dark .gsi-material-button:hover:not(:disabled) {
-  background-color: #2a2a27;
-  border-color: #4d4d46;
+  background-color: #1e293b;
+  border-color: #3b4b63;
 }
 
 .gsi-material-button:disabled {
