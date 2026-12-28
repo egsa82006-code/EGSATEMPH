@@ -114,6 +114,38 @@ service cloud.firestore {
       allow delete: if isValidId(recordId) && isAdmin();
     }
 
+    function isValidAlertThresholds(data) {
+      return data.keys().hasAll([
+          'tempAlertMin', 'tempWarningMax', 'tempAlertMax',
+          'humWarningMax', 'humAlertMax', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'tempAlertMin', 'tempWarningMax', 'tempAlertMax',
+          'humWarningMax', 'humAlertMax', 'updatedAt'
+        ]) &&
+        (data.tempAlertMin is int || data.tempAlertMin is float) &&
+        (data.tempWarningMax is int || data.tempWarningMax is float) &&
+        (data.tempAlertMax is int || data.tempAlertMax is float) &&
+        (data.humWarningMax is int || data.humWarningMax is float) &&
+        (data.humAlertMax is int || data.humAlertMax is float) &&
+        data.tempAlertMin >= -60 && data.tempAlertMax <= 150 &&
+        data.tempAlertMin < data.tempWarningMax &&
+        data.tempWarningMax < data.tempAlertMax &&
+        data.humWarningMax >= 0 && data.humAlertMax <= 100 &&
+        data.humWarningMax <= data.humAlertMax &&
+        data.updatedAt is timestamp;
+    }
+
+    match /settings/{settingId} {
+      allow get: if isVerifiedEmail() && settingId == 'thresholds';
+      allow list: if false;
+      allow create, update: if isAdmin() &&
+        settingId == 'thresholds' &&
+        isValidAlertThresholds(incoming()) &&
+        incoming().updatedAt == request.time;
+      allow delete: if false;
+    }
+
     match /admins/{adminUid} {
       allow get: if isVerifiedEmail() && isValidId(adminUid) && (
         request.auth.uid == adminUid || isAdmin()

@@ -579,3 +579,117 @@ test('Backup & Restore: validates backup schema, recomputes status, and enforces
   const afterData = await afterClear.json();
   assert.deepEqual(afterData.records, []);
 });
+
+test('Settings: GET/PUT /api/settings/thresholds enforces RBAC, validates bounds, and recalculates records', async () => {
+  const opLogin = await fetch(`${baseUrl}/api/auth/login`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ role: 'operator', password: 'op-new-password' }),
+  });
+  const { token: opToken } = await opLogin.json();
+
+  const adminLogin = await fetch(`${baseUrl}/api/auth/login`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ role: 'admin', password: 'admin-master-pass' }),
+  });
+  const { token: adminToken } = await adminLogin.json();
+
+  // Unauthenticated blocked
+  const unauthGet = await fetch(`${baseUrl}/api/settings/thresholds`);
+  assert.equal(unauthGet.status, 401);
+
+  // Authenticated GET returns defaults
+  const getDefaults = await fetch(`${baseUrl}/api/settings/thresholds`, {
+    headers: { Authorization: `Bearer ${opToken}` },
+  });
+  assert.equal(getDefaults.status, 200);
+  const defaultBody = await getDefaults.json();
+  assert.equal(defaultBody.thresholds.tempWarningMax, 26);
+  assert.equal(defaultBody.thresholds.tempAlertMax, 30);
+
+  // Operator forbidden from updating thresholds
+  const opPut = await fetch(`${baseUrl}/api/settings/thresholds`, {
+    method: 'PUT',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${opToken}`,
+    },
+    body: JSON.stringify({
+      thresholds: { tempAlertMin: 5, tempWarningMax: 24, tempAlertMax: 28, humWarningMax: 60, humAlertMax: 70 },
+    }),
+  });
+  assert.equal(opPut.status, 403);
+
+  // Invalid bounds return 400
+  const invalidPut = await fetch(`${baseUrl}/api/settings/thresholds`, {
+    method: 'PUT',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${adminToken}`,
+    },
+    body: JSON.stringify({
+      thresholds: { tempAlertMin: 30, tempWarningMax: 25, tempAlertMax: 20, humWarningMax: 80, humAlertMax: 70 },
+    }),
+  });
+  assert.equal(invalidPut.status, 400);
+
+  // Seed a record at 25.0 °C (Normal under default <=26)
+  const createRes = await fetch(`${baseUrl}/api/records`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${adminToken}`,
+    },
+    body: JSON.stringify({
+      fecha: '2026-12-28',
+      hora: '10:00',
+      barco: 'MV Threshold Test',
+      ubicacion: 'Silo 1',
+      temperatura: 25.0,
+      unidadTemp: '°C',
+      humedad: 50.0,
+    }),
+  });
+  assert.equal(createRes.status, 201);
+  const created = (await createRes.json()).record as InspectionRecord;
+  assert.equal(created.estado, 'Normal');
+
+  // Lower tempAlertMax to 24 °C and recalculate automatically
+  const updateRes = await fetch(`${baseUrl}/api/settings/thresholds`, {
+    method: 'PUT',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${adminToken}`,
+    },
+    body: JSON.stringify({
+      thresholds: { tempAlertMin: 5, tempWarningMax: 22, tempAlertMax: 24, humWarningMax: 65, humAlertMax: 75 },
+      recalculate: true,
+    }),
+  });
+  assert.equal(updateRes.status, 200);
+  const updateBody = await updateRes.json();
+  assert.equal(updateBody.updatedCount, 1);
+  const updatedRecord = (updateBody.records as InspectionRecord[]).find((r) => r.id === created.id);
+  assert.ok(updatedRecord);
+  assert.equal(updatedRecord.estado, 'Alerta');
+
+  // Restore default thresholds cleanly
+  const restoreRes = await fetch(`${baseUrl}/api/settings/thresholds`, {
+    method: 'PUT',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${adminToken}`,
+    },
+    body: JSON.stringify({
+      thresholds: { tempAlertMin: 5, tempWarningMax: 26, tempAlertMax: 30, humWarningMax: 65, humAlertMax: 75 },
+      recalculate: true,
+    }),
+  });
+  assert.equal(restoreRes.status, 200);
+  const restoreBody = await restoreRes.json();
+  assert.equal(restoreBody.updatedCount, 1);
+  const restoredRecord = (restoreBody.records as InspectionRecord[]).find((r) => r.id === created.id);
+  assert.equal(restoredRecord?.estado, 'Normal');
+});
+

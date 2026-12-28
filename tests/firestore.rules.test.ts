@@ -27,6 +27,7 @@ test('Firestore Blueprint: matches all collections secured in firestore.rules', 
   const collectionPaths = Object.keys(blueprint.firestore);
   assert.ok(collectionPaths.includes('/inspection_records/{recordId}'));
   assert.ok(collectionPaths.includes('/admins/{adminUid}'));
+  assert.ok(collectionPaths.includes('/settings/{settingId}'));
 
   const schemaProps = blueprint.entities.InspectionRecord.properties;
   assert.equal(schemaProps.observaciones.maxLength, 500);

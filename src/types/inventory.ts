@@ -87,16 +87,82 @@ export function toCelsius(temp: number, unit: TempUnit): number {
   return temp;
 }
 
+export interface AlertThresholds {
+  tempAlertMin: number;
+  tempWarningMax: number;
+  tempAlertMax: number;
+  humWarningMax: number;
+  humAlertMax: number;
+}
+
+export const DEFAULT_ALERT_THRESHOLDS: AlertThresholds = {
+  tempAlertMin: 5,
+  tempWarningMax: 26,
+  tempAlertMax: 30,
+  humWarningMax: 65,
+  humAlertMax: 75,
+};
+
+export function validateAlertThresholds(
+  raw: unknown
+): { valid: true; thresholds: AlertThresholds } | { valid: false; error: string } {
+  if (!raw || typeof raw !== 'object') {
+    return { valid: false, error: 'Datos de configuración inválidos.' };
+  }
+  const obj = raw as Record<string, unknown>;
+  const tempAlertMin = Number(obj.tempAlertMin);
+  const tempWarningMax = Number(obj.tempWarningMax);
+  const tempAlertMax = Number(obj.tempAlertMax);
+  const humWarningMax = Number(obj.humWarningMax);
+  const humAlertMax = Number(obj.humAlertMax);
+
+  const nums = [tempAlertMin, tempWarningMax, tempAlertMax, humWarningMax, humAlertMax];
+  if (nums.some((n) => !Number.isFinite(n))) {
+    return { valid: false, error: 'Todos los umbrales deben ser números válidos.' };
+  }
+  if (tempAlertMin < -60 || tempAlertMax > 150) {
+    return { valid: false, error: 'Los límites de temperatura deben estar entre -60 °C y 150 °C.' };
+  }
+  if (!(tempAlertMin < tempWarningMax && tempWarningMax < tempAlertMax)) {
+    return {
+      valid: false,
+      error: 'Debe cumplirse: Temp. mínima alerta < Temp. advertencia < Temp. máxima alerta.',
+    };
+  }
+  if (humWarningMax < 0 || humAlertMax > 100 || humWarningMax > humAlertMax) {
+    return {
+      valid: false,
+      error: 'La humedad debe estar entre 0% y 100%, con Advertencia ≤ Alerta.',
+    };
+  }
+
+  return {
+    valid: true,
+    thresholds: {
+      tempAlertMin: Number(tempAlertMin.toFixed(1)),
+      tempWarningMax: Number(tempWarningMax.toFixed(1)),
+      tempAlertMax: Number(tempAlertMax.toFixed(1)),
+      humWarningMax: Number(humWarningMax.toFixed(1)),
+      humAlertMax: Number(humAlertMax.toFixed(1)),
+    },
+  };
+}
+
 export function computeRecordStatus(
   temperatura: number,
   unidadTemp: TempUnit,
-  humedad: number
+  humedad: number,
+  thresholds: AlertThresholds = DEFAULT_ALERT_THRESHOLDS
 ): RecordStatus {
   const tempC = toCelsius(temperatura, unidadTemp);
-  if (tempC > 30 || tempC < 5 || humedad > 75) {
+  if (
+    tempC > thresholds.tempAlertMax ||
+    tempC < thresholds.tempAlertMin ||
+    humedad > thresholds.humAlertMax
+  ) {
     return 'Alerta';
   }
-  if (tempC > 26 || humedad > 65) {
+  if (tempC > thresholds.tempWarningMax || humedad > thresholds.humWarningMax) {
     return 'Advertencia';
   }
   return 'Normal';

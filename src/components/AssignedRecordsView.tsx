@@ -13,7 +13,9 @@ import {
   Undo2,
 } from 'lucide-react';
 import {
+  AlertThresholds,
   AssignedLocation,
+  DEFAULT_ALERT_THRESHOLDS,
   InspectionRecord,
   LOCATION_POINTS,
   isRecordAssigned,
@@ -27,6 +29,7 @@ import { ReturnAssignmentModal } from './ReturnAssignmentModal';
 interface AssignedRecordsViewProps {
   records: InspectionRecord[];
   loading: boolean;
+  thresholds?: AlertThresholds;
   onRecordUpdated: (updated: InspectionRecord) => void;
   onRecordDeleted: (deletedId: string) => void;
   onRecordsReturned: (updatedRecords: InspectionRecord[]) => void;
@@ -41,6 +44,7 @@ const PAGE_SIZE = 10;
 export const AssignedRecordsView: React.FC<AssignedRecordsViewProps> = ({
   records,
   loading,
+  thresholds = DEFAULT_ALERT_THRESHOLDS,
   onRecordUpdated,
   onRecordDeleted,
   onRecordsReturned,
@@ -586,6 +590,7 @@ export const AssignedRecordsView: React.FC<AssignedRecordsViewProps> = ({
       <EditRecordModal
         key={`edit-${editingRecord?.id ?? 'closed'}`}
         record={editingRecord}
+        thresholds={thresholds}
         onClose={() => setEditingRecord(null)}
         onUpdated={onRecordUpdated}
         onSaveEdit={onSaveEdit}

@@ -14,10 +14,13 @@ import {
   CheckCircle2,
 } from 'lucide-react';
 import {
+  AlertThresholds,
   AssignedLocation,
+  DEFAULT_ALERT_THRESHOLDS,
   InspectionRecord,
   LOCATION_POINTS,
   RecordStatus,
+  computeRecordStatus,
   isRecordAssigned,
   isRecordReturned,
   isRecordUnassigned,
@@ -35,6 +38,7 @@ import { apiFetch } from '../lib/appSession';
 interface AdminDashboardViewProps {
   records: InspectionRecord[];
   loading: boolean;
+  thresholds?: AlertThresholds;
   onRecordUpdated: (updated: InspectionRecord) => void;
   onRecordDeleted: (deletedId: string) => void;
   onRecordsReturned?: (updatedRecords: InspectionRecord[]) => void;
@@ -67,6 +71,7 @@ const STATUS_TEXT_CLASS: Record<RecordStatus, string> = {
 export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
   records,
   loading,
+  thresholds = DEFAULT_ALERT_THRESHOLDS,
   onRecordUpdated,
   onRecordDeleted,
   onRecordsReturned,
@@ -132,49 +137,44 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
     safePage * PAGE_SIZE
   );
 
-  // Opción B Row 1: 4 bold Silo/Bodega telemetry cards using latest reading per location
+  // Silo / Bodega cards showing AVERAGES and the 3 summary rows moved from Cola de Asignación
   const siloCards = useMemo(() => {
     return LOCATION_POINTS.map((loc) => {
-      const subset = filteredRecords
-        .filter((r) => r.ubicacion === loc)
-        .sort((a, b) => `${b.fecha} ${b.hora}`.localeCompare(`${a.fecha} ${a.hora}`));
-      const latest = subset[0] ?? null;
-      if (!latest) {
+      const subset = filteredRecords.filter((r) => r.ubicacion === loc);
+      const totalCount = records.filter((r) => r.ubicacion === loc).length;
+      if (subset.length === 0) {
         return {
           loc,
-          count: 0,
-          latestTempC: null as number | null,
-          latestHum: null as number | null,
+          filteredCount: 0,
+          totalCount,
+          avgTempC: null as number | null,
+          avgHum: null as number | null,
           status: null as RecordStatus | null,
+          alertCount: 0,
+          warningCount: 0,
           barPct: 0,
         };
       }
-      const tempC = Number(toCelsius(latest.temperatura, latest.unidadTemp).toFixed(1));
+      const tempsC = subset.map((r) => toCelsius(r.temperatura, r.unidadTemp));
+      const avgTempC = Number((tempsC.reduce((a, b) => a + b, 0) / tempsC.length).toFixed(1));
+      const avgHum = Number(
+        (subset.reduce((a, r) => a + r.humedad, 0) / subset.length).toFixed(1)
+      );
+      const status = computeRecordStatus(avgTempC, '°C', avgHum, thresholds);
+      const scaleMax = Math.max(42, thresholds.tempAlertMax + 12);
       return {
         loc,
-        count: subset.length,
-        latestTempC: tempC,
-        latestHum: Number(latest.humedad.toFixed(1)),
-        status: latest.estado,
-        barPct: Math.max(8, Math.min(100, Math.round((tempC / 42) * 100))),
+        filteredCount: subset.length,
+        totalCount,
+        avgTempC,
+        avgHum,
+        status,
+        alertCount: subset.filter((r) => r.estado === 'Alerta').length,
+        warningCount: subset.filter((r) => r.estado === 'Advertencia').length,
+        barPct: Math.max(8, Math.min(100, Math.round((avgTempC / scaleMax) * 100))),
       };
     });
-  }, [filteredRecords]);
-
-  const kpis = useMemo(() => {
-    if (filteredRecords.length === 0) {
-      return { avgTemp: null as number | null, avgHum: null as number | null, alertCount: 0, warningCount: 0 };
-    }
-    const tempsC = filteredRecords.map((r) => toCelsius(r.temperatura, r.unidadTemp));
-    return {
-      avgTemp: Number((tempsC.reduce((a, b) => a + b, 0) / tempsC.length).toFixed(1)),
-      avgHum: Number(
-        (filteredRecords.reduce((a, r) => a + r.humedad, 0) / filteredRecords.length).toFixed(1)
-      ),
-      alertCount: filteredRecords.filter((r) => r.estado === 'Alerta').length,
-      warningCount: filteredRecords.filter((r) => r.estado === 'Advertencia').length,
-    };
-  }, [filteredRecords]);
+  }, [filteredRecords, records, thresholds]);
 
   const handleResetFilters = () => {
     setVesselFilter('Todos');
@@ -415,7 +415,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
         </div>
       )}
 
-      {/* Row 1 (Opción B): 4 Bold Silo / Bodega Telemetry Cards */}
+      {/* Row 1 (Opción B): 4 Silo / Bodega Cards showing Averages + Summary Metrics */}
       <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         {siloCards.map((card) => {
           const isSelected = locationFilter === card.loc;
@@ -444,8 +444,13 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                 )}
               </div>
 
-              <div className="mt-3 font-mono text-3xl font-semibold tracking-tight tabular-nums text-[#0F172A] dark:text-[#F1F5F9]">
-                {card.latestTempC !== null ? `${card.latestTempC.toFixed(1)} °C` : '—'}
+              <div className="mt-3 flex items-baseline justify-between gap-2">
+                <div className="font-mono text-3xl font-semibold tracking-tight tabular-nums text-[#0F172A] dark:text-[#F1F5F9]">
+                  {card.avgTempC !== null ? `${card.avgTempC.toFixed(1)} °C` : '—'}
+                </div>
+                <span className="text-[11px] font-medium text-[#64748B] dark:text-[#94A3B8]">
+                  Promedio
+                </span>
               </div>
 
               <div className="mt-3 h-1.5 w-full overflow-hidden rounded-full bg-[#E2E8F0] dark:bg-[#1F2937]">
@@ -457,11 +462,29 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                 />
               </div>
 
-              <div className="mt-3 flex w-full items-center justify-between text-xs text-[#64748B] dark:text-[#94A3B8]">
-                <span className="font-mono tabular-nums">
-                  {card.latestHum !== null ? `Humedad ${card.latestHum.toFixed(1)}%` : 'Sin lectura'}
-                </span>
-                <span className="font-mono tabular-nums">{card.count} reg.</span>
+              <div className="mt-4 w-full space-y-1.5 border-t border-[#E2E8F0] pt-3 text-xs dark:border-[#1F2937]">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[#64748B] dark:text-[#94A3B8]">Promedio filtrado</span>
+                  <span className="font-mono font-medium tabular-nums text-[#0F172A] dark:text-[#F1F5F9]">
+                    {card.avgTempC !== null && card.avgHum !== null
+                      ? `${card.avgTempC.toFixed(1)}°C · ${card.avgHum.toFixed(1)}%`
+                      : '—'}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[#64748B] dark:text-[#94A3B8]">Alertas / Advertencias</span>
+                  <span className="font-mono font-medium tabular-nums">
+                    <span className="text-[#B91C1C] dark:text-[#F87171]">{card.alertCount}</span>
+                    <span className="text-[#64748B] dark:text-[#94A3B8]"> / </span>
+                    <span className="text-[#B45309] dark:text-[#FBBF24]">{card.warningCount}</span>
+                  </span>
+                </div>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[#64748B] dark:text-[#94A3B8]">Total en tabla</span>
+                  <span className="font-mono font-medium tabular-nums text-[#0F172A] dark:text-[#F1F5F9]">
+                    {card.filteredCount} de {card.totalCount}
+                  </span>
+                </div>
               </div>
             </button>
           );
@@ -484,40 +507,17 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
             </p>
 
             <div className="mt-5 grid grid-cols-2 divide-x divide-[#E2E8F0] rounded-lg border border-[#E2E8F0] bg-[#F8FAFC] dark:divide-[#1F2937] dark:border-[#1F2937] dark:bg-[#0B1120]">
-              <div className="px-4 py-4 text-center">
+              <div className="px-4 py-6 text-center">
                 <div className="font-mono text-3xl font-semibold tabular-nums text-[#0F172A] dark:text-[#F1F5F9]">
                   {pendingAssignCount}
                 </div>
                 <div className="mt-1 text-xs text-[#64748B] dark:text-[#94A3B8]">Sin asignar</div>
               </div>
-              <div className="px-4 py-4 text-center">
+              <div className="px-4 py-6 text-center">
                 <div className="font-mono text-3xl font-semibold tabular-nums text-[#B45309] dark:text-[#FBBF24]">
                   {returnedAssignCount}
                 </div>
                 <div className="mt-1 text-xs text-[#64748B] dark:text-[#94A3B8]">Devueltas</div>
-              </div>
-            </div>
-
-            <div className="mt-4 space-y-2 border-t border-[#E2E8F0] pt-4 text-xs dark:border-[#1F2937]">
-              <div className="flex items-center justify-between">
-                <span className="text-[#64748B] dark:text-[#94A3B8]">Promedio filtrado</span>
-                <span className="font-mono font-medium tabular-nums text-[#0F172A] dark:text-[#F1F5F9]">
-                  {kpis.avgTemp !== null ? `${kpis.avgTemp}°C · ${kpis.avgHum}%` : '—'}
-                </span>
-              </div>
-              <div className="flex items-center justify-between">
-                <span className="text-[#64748B] dark:text-[#94A3B8]">Alertas / Advertencias</span>
-                <span className="font-mono font-medium tabular-nums">
-                  <span className="text-[#B91C1C] dark:text-[#F87171]">{kpis.alertCount}</span>
-                  <span className="text-[#64748B] dark:text-[#94A3B8]"> / </span>
-                  <span className="text-[#B45309] dark:text-[#FBBF24]">{kpis.warningCount}</span>
-                </span>
-              </div>
-              <div className="flex items-center justify-between">
-                <span className="text-[#64748B] dark:text-[#94A3B8]">Total en tabla</span>
-                <span className="font-mono font-medium tabular-nums text-[#0F172A] dark:text-[#F1F5F9]">
-                  {filteredRecords.length} de {records.length}
-                </span>
               </div>
             </div>
           </div>
@@ -759,6 +759,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
       <EditRecordModal
         key={`edit-${editingRecord?.id ?? 'closed'}`}
         record={editingRecord}
+        thresholds={thresholds}
         onClose={() => setEditingRecord(null)}
         onUpdated={onRecordUpdated}
         onSaveEdit={onSaveEdit}

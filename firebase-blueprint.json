@@ -152,6 +152,46 @@
         }
       },
       "required": ["email", "role", "createdAt"]
+    },
+    "AlertThresholds": {
+      "title": "AlertThresholds",
+      "description": "Configuración global de umbrales de alerta y advertencia para temperatura (°C) y humedad (%).",
+      "type": "object",
+      "properties": {
+        "tempAlertMin": {
+          "type": "number",
+          "description": "Temperatura mínima (°C) por debajo de la cual se marca Alerta."
+        },
+        "tempWarningMax": {
+          "type": "number",
+          "description": "Temperatura máxima (°C) para considerar Normal; superior marca Advertencia."
+        },
+        "tempAlertMax": {
+          "type": "number",
+          "description": "Temperatura máxima (°C) por encima de la cual se marca Alerta."
+        },
+        "humWarningMax": {
+          "type": "number",
+          "description": "Humedad máxima (%) para considerar Normal; superior marca Advertencia."
+        },
+        "humAlertMax": {
+          "type": "number",
+          "description": "Humedad máxima (%) por encima de la cual se marca Alerta."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Marca temporal del servidor en la última actualización."
+        }
+      },
+      "required": [
+        "tempAlertMin",
+        "tempWarningMax",
+        "tempAlertMax",
+        "humWarningMax",
+        "humAlertMax",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -162,6 +202,10 @@
     "/admins/{adminUid}": {
       "schema": { "$ref": "#/entities/AdminUser" },
       "description": "Lista de UIDs autorizados como administradores."
+    },
+    "/settings/{settingId}": {
+      "schema": { "$ref": "#/entities/AlertThresholds" },
+      "description": "Configuraciones operativas globales (documento 'thresholds')."
     }
   }
 }

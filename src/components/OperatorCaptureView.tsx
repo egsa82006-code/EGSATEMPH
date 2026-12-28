@@ -12,6 +12,8 @@ import {
   AlertCircle,
 } from 'lucide-react';
 import {
+  AlertThresholds,
+  DEFAULT_ALERT_THRESHOLDS,
   ImageAnalysisResult,
   InspectionRecord,
   LOCATION_POINTS,
@@ -31,6 +33,7 @@ interface OperatorCaptureViewProps {
   knownVessels: string[];
   roleLabel: string;
   allowAssignment?: boolean;
+  thresholds?: AlertThresholds;
 }
 
 const SAMPLE_INSTRUMENT_PATH = '/src/assets/images/sample_thermohygrometer_1796663372242.jpg';
@@ -48,6 +51,7 @@ export const OperatorCaptureView: React.FC<OperatorCaptureViewProps> = ({
   knownVessels,
   roleLabel,
   allowAssignment = false,
+  thresholds = DEFAULT_ALERT_THRESHOLDS,
 }) => {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const cameraInputRef = useRef<HTMLInputElement | null>(null);
@@ -257,7 +261,7 @@ export const OperatorCaptureView: React.FC<OperatorCaptureViewProps> = ({
   const isFormComplete = hasValidReadings;
 
   const previewStatus = hasValidReadings
-    ? computeRecordStatus(parsedTemp, unidadTemp, parsedHum)
+    ? computeRecordStatus(parsedTemp, unidadTemp, parsedHum, thresholds)
     : null;
 
   const handleSaveRecord = async (e: React.FormEvent) => {

@@ -1,7 +1,9 @@
 import React, { useState } from 'react';
 import { X } from 'lucide-react';
 import {
+  AlertThresholds,
   AssignedLocation,
+  DEFAULT_ALERT_THRESHOLDS,
   InspectionRecord,
   LOCATION_POINTS,
   TempUnit,
@@ -23,6 +25,7 @@ export interface EditRecordPatch {
 
 interface EditRecordModalProps {
   record: InspectionRecord | null;
+  thresholds?: AlertThresholds;
   onClose: () => void;
   onUpdated: (updated: InspectionRecord) => void;
   onSaveEdit?: (id: string, patch: EditRecordPatch) => Promise<InspectionRecord>;
@@ -30,6 +33,7 @@ interface EditRecordModalProps {
 
 export const EditRecordModal: React.FC<EditRecordModalProps> = ({
   record,
+  thresholds = DEFAULT_ALERT_THRESHOLDS,
   onClose,
   onUpdated,
   onSaveEdit,
@@ -50,7 +54,9 @@ export const EditRecordModal: React.FC<EditRecordModalProps> = ({
   const tempNum = Number(temperatura);
   const humNum = Number(humedad);
   const validNums = !Number.isNaN(tempNum) && !Number.isNaN(humNum) && humNum >= 0 && humNum <= 100;
-  const previewStatus = validNums ? computeRecordStatus(tempNum, unidadTemp, humNum) : record.estado;
+  const previewStatus = validNums
+    ? computeRecordStatus(tempNum, unidadTemp, humNum, thresholds)
+    : record.estado;
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();

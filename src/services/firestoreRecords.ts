@@ -17,7 +17,9 @@ import {
 } from 'firebase/firestore';
 import { auth, db } from '../lib/firebaseAuth';
 import {
+  AlertThresholds,
   AssignedLocation,
+  DEFAULT_ALERT_THRESHOLDS,
   InspectionRecord,
   LocationPoint,
   TempUnit,
@@ -165,7 +167,8 @@ export interface CreateRecordInput {
 
 export async function createFirestoreRecord(
   user: User,
-  input: CreateRecordInput
+  input: CreateRecordInput,
+  thresholds: AlertThresholds = DEFAULT_ALERT_THRESHOLDS
 ): Promise<InspectionRecord> {
   const recordId = generateFirestoreRecordId(input.fecha);
   const path = `${COLLECTION_NAME}/${recordId}`;
@@ -173,7 +176,7 @@ export async function createFirestoreRecord(
   const cleanObs = input.observaciones.trim().slice(0, 500);
   const cleanTemp = Number(input.temperatura.toFixed(1));
   const cleanHum = Number(input.humedad.toFixed(1));
-  const estado = computeRecordStatus(cleanTemp, input.unidadTemp, cleanHum);
+  const estado = computeRecordStatus(cleanTemp, input.unidadTemp, cleanHum, thresholds);
 
   const payload: Record<string, unknown> = {
     id: recordId,
@@ -330,14 +333,15 @@ export async function updateFirestoreRecord(
     unidadTemp: TempUnit;
     humedad: number;
     observaciones: string;
-  }
+  },
+  thresholds: AlertThresholds = DEFAULT_ALERT_THRESHOLDS
 ): Promise<InspectionRecord> {
   const path = `${COLLECTION_NAME}/${id}`;
   const cleanBarco = (patch.barco.trim() || 'Sin asignar').slice(0, 100);
   const cleanObs = patch.observaciones.trim().slice(0, 500);
   const cleanTemp = Number(patch.temperatura.toFixed(1));
   const cleanHum = Number(patch.humedad.toFixed(1));
-  const estado = computeRecordStatus(cleanTemp, patch.unidadTemp, cleanHum);
+  const estado = computeRecordStatus(cleanTemp, patch.unidadTemp, cleanHum, thresholds);
   const isAssignedNow = cleanBarco !== 'Sin asignar' && patch.ubicacion !== 'Sin asignar';
 
   try {
@@ -455,7 +459,8 @@ export async function restoreFirestoreRecords(
   user: User,
   recordsToRestore: InspectionRecord[],
   existingIds: Set<string>,
-  overwriteExisting: boolean
+  overwriteExisting: boolean,
+  thresholds: AlertThresholds = DEFAULT_ALERT_THRESHOLDS
 ): Promise<{ createdCount: number; updatedCount: number }> {
   let createdCount = 0;
   let updatedCount = 0;
@@ -472,7 +477,7 @@ export async function restoreFirestoreRecords(
       const cleanObs = (r.observaciones || '').trim().slice(0, 500);
       const cleanTemp = Number(r.temperatura.toFixed(1));
       const cleanHum = Number(r.humedad.toFixed(1));
-      const estado = computeRecordStatus(cleanTemp, r.unidadTemp, cleanHum);
+      const estado = computeRecordStatus(cleanTemp, r.unidadTemp, cleanHum, thresholds);
 
       if (!existingIds.has(cleanId)) {
         const payload: Record<string, unknown> = {
@@ -525,4 +530,39 @@ export async function restoreFirestoreRecords(
   }
 
   return { createdCount, updatedCount };
+}
+
+export async function recalculateFirestoreStatuses(
+  records: InspectionRecord[],
+  thresholds: AlertThresholds
+): Promise<{ updatedCount: number; updatedRecords: InspectionRecord[] }> {
+  const changed: InspectionRecord[] = [];
+  const nextAll: InspectionRecord[] = records.map((r) => {
+    const nextEstado = computeRecordStatus(r.temperatura, r.unidadTemp, r.humedad, thresholds);
+    if (nextEstado !== r.estado) {
+      const updated = { ...r, estado: nextEstado };
+      changed.push(updated);
+      return updated;
+    }
+    return r;
+  });
+
+  const CHUNK_SIZE = 200;
+  for (let i = 0; i < changed.length; i += CHUNK_SIZE) {
+    const slice = changed.slice(i, i + CHUNK_SIZE);
+    const batch = writeBatch(db);
+    for (const r of slice) {
+      batch.update(doc(db, COLLECTION_NAME, r.id), {
+        estado: r.estado,
+        updatedAt: serverTimestamp(),
+      });
+    }
+    try {
+      await batch.commit();
+    } catch (error) {
+      handleFirestoreError(error, OperationType.UPDATE, COLLECTION_NAME);
+    }
+  }
+
+  return { updatedCount: changed.length, updatedRecords: nextAll };
 }

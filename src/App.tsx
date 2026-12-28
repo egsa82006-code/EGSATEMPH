@@ -20,12 +20,15 @@ import {
   Menu,
   Moon,
   Plus,
+  Settings,
   Sun,
   Thermometer,
   UploadCloud,
   X,
 } from 'lucide-react';
 import {
+  AlertThresholds,
+  DEFAULT_ALERT_THRESHOLDS,
   InspectionRecord,
   LocationPoint,
   UserRole,
@@ -58,6 +61,9 @@ const ReportBuilderView = lazy(() =>
 const BackupModal = lazy(() =>
   import('./components/BackupModal').then((m) => ({ default: m.BackupModal }))
 );
+const SettingsView = lazy(() =>
+  import('./components/SettingsView').then((m) => ({ default: m.SettingsView }))
+);
 import type { AssignmentFilterMode } from './components/AdminAssignmentView';
 import type { EditRecordPatch } from './components/EditRecordModal';
 import { apiFetch, clearAppSession, setOnUnauthorized } from './lib/appSession';
@@ -74,13 +80,18 @@ import {
   createFirestoreRecord,
   deleteFirestoreRecord,
   importLocalRecordsToFirestore,
+  recalculateFirestoreStatuses,
   restoreFirestoreRecords,
   returnFirestoreAssignments,
   subscribeToInspectionRecords,
   updateFirestoreRecord,
 } from './services/firestoreRecords';
+import {
+  fetchFirestoreThresholds,
+  saveFirestoreThresholds,
+} from './services/firestoreSettings';
 
-type AdminTab = 'dashboard' | 'assign' | 'assignments' | 'capture' | 'reports' | 'workspace';
+type AdminTab = 'dashboard' | 'assign' | 'assignments' | 'capture' | 'reports' | 'workspace' | 'settings';
 
 export default function App() {
   const [role, setRole] = useState<UserRole | null>(null);
@@ -105,6 +116,7 @@ export default function App() {
 
   const [records, setRecords] = useState<InspectionRecord[]>([]);
   const [loadingRecords, setLoadingRecords] = useState<boolean>(false);
+  const [thresholds, setThresholds] = useState<AlertThresholds>(DEFAULT_ALERT_THRESHOLDS);
 
   const [localRecordsSnapshot, setLocalRecordsSnapshot] = useState<InspectionRecord[]>([]);
   const [importingLocal, setImportingLocal] = useState<boolean>(false);
@@ -189,6 +201,33 @@ export default function App() {
 
     fetchLocalRecords();
   }, [role, authReady, isFirestoreActive, firebaseUser, fetchLocalRecords]);
+
+  useEffect(() => {
+    if (role === null || !authReady) return;
+    let active = true;
+
+    const loadThresholds = async () => {
+      if (isFirestoreActive && firebaseUser) {
+        const fsThresholds = await fetchFirestoreThresholds();
+        if (active) setThresholds(fsThresholds);
+        return;
+      }
+      try {
+        const res = await apiFetch('/api/settings/thresholds');
+        const data = await res.json();
+        if (active && res.ok && data?.thresholds) {
+          setThresholds(data.thresholds as AlertThresholds);
+        }
+      } catch {
+        // Fallback to defaults if unavailable
+      }
+    };
+
+    void loadThresholds();
+    return () => {
+      active = false;
+    };
+  }, [role, authReady, isFirestoreActive, firebaseUser]);
 
   const knownVessels = useMemo(() => {
     return Array.from(new Set(records.map((r) => r.barco).filter((v) => v && v !== 'Sin asignar')));
@@ -279,7 +318,7 @@ export default function App() {
 
   const handleCreateRecord = async (input: CreateRecordInput): Promise<InspectionRecord> => {
     if (isFirestoreActive && firebaseUser) {
-      return createFirestoreRecord(firebaseUser, input);
+      return createFirestoreRecord(firebaseUser, input, thresholds);
     }
     const res = await apiFetch('/api/records', {
       method: 'POST',
@@ -340,7 +379,7 @@ export default function App() {
 
   const handleSaveEdit = async (id: string, patch: EditRecordPatch): Promise<InspectionRecord> => {
     if (isFirestoreActive) {
-      return updateFirestoreRecord(id, patch);
+      return updateFirestoreRecord(id, patch, thresholds);
     }
     const res = await apiFetch(`/api/records/${encodeURIComponent(id)}`, {
       method: 'PUT',
@@ -421,7 +460,13 @@ export default function App() {
       if (filteredList.length === 0) {
         return { createdCount: 0, updatedCount: 0 };
       }
-      return restoreFirestoreRecords(firebaseUser, filteredList, existingIds, mode === 'merge');
+      return restoreFirestoreRecords(
+        firebaseUser,
+        filteredList,
+        existingIds,
+        mode === 'merge',
+        thresholds
+      );
     }
 
     const existingIds = new Set(records.map((r) => r.id));
@@ -453,6 +498,39 @@ export default function App() {
       createdCount: Number(data.createdCount ?? 0),
       updatedCount: Number(data.updatedCount ?? 0),
     };
+  };
+
+  const handleSaveThresholds = async (
+    next: AlertThresholds,
+    recalculate: boolean
+  ): Promise<{ updatedCount: number }> => {
+    if (isFirestoreActive) {
+      await saveFirestoreThresholds(next);
+      setThresholds(next);
+      if (recalculate) {
+        const { updatedCount, updatedRecords } = await recalculateFirestoreStatuses(records, next);
+        setRecords(updatedRecords);
+        return { updatedCount };
+      }
+      return { updatedCount: 0 };
+    }
+
+    const res = await apiFetch('/api/settings/thresholds', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ thresholds: next, recalculate }),
+    });
+    const data = await res.json();
+    if (!res.ok) {
+      throw new Error(data?.error || 'No se pudo guardar la configuración de alertas.');
+    }
+    if (data?.thresholds) {
+      setThresholds(data.thresholds as AlertThresholds);
+    }
+    if (Array.isArray(data?.records)) {
+      setRecords(data.records as InspectionRecord[]);
+    }
+    return { updatedCount: Number(data?.updatedCount ?? 0) };
   };
 
   if (role === null) {
@@ -511,6 +589,12 @@ export default function App() {
       label: 'Sheets y Calendar',
       icon: Calendar,
       onSelect: () => setAdminTab('workspace'),
+    },
+    {
+      id: 'settings',
+      label: 'Configuraciones',
+      icon: Settings,
+      onSelect: () => setAdminTab('settings'),
     },
   ];
 
@@ -802,6 +886,7 @@ export default function App() {
             knownVessels={knownVessels}
             roleLabel="Operador"
             allowAssignment={false}
+            thresholds={thresholds}
           />
         ) : (
           <Suspense
@@ -816,6 +901,7 @@ export default function App() {
               <AdminDashboardView
                 records={records}
                 loading={loadingRecords}
+                thresholds={thresholds}
                 onRecordUpdated={handleRecordUpdated}
                 onRecordDeleted={handleRecordDeleted}
                 onRecordsReturned={handleRecordsAssigned}
@@ -853,6 +939,7 @@ export default function App() {
               <AssignedRecordsView
                 records={records}
                 loading={loadingRecords}
+                thresholds={thresholds}
                 onRecordUpdated={handleRecordUpdated}
                 onRecordDeleted={handleRecordDeleted}
                 onRecordsReturned={handleRecordsAssigned}
@@ -869,6 +956,7 @@ export default function App() {
                 knownVessels={knownVessels}
                 roleLabel="Administrador"
                 allowAssignment={true}
+                thresholds={thresholds}
               />
             )}
             {adminTab === 'reports' && (
@@ -884,6 +972,15 @@ export default function App() {
               <GoogleWorkspacePanel
                 records={records}
                 knownVessels={knownVessels}
+              />
+            )}
+            {adminTab === 'settings' && (
+              <SettingsView
+                key={`${thresholds.tempAlertMin}-${thresholds.tempWarningMax}-${thresholds.tempAlertMax}-${thresholds.humWarningMax}-${thresholds.humAlertMax}`}
+                thresholds={thresholds}
+                records={records}
+                isFirestoreActive={isFirestoreActive}
+                onSaveThresholds={handleSaveThresholds}
               />
             )}
           </Suspense>

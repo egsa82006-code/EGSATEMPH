@@ -17,6 +17,66 @@ type AssignedLocation = LocationPoint | 'Sin asignar';
 type TempUnit = '°C' | '°F';
 type RecordStatus = 'Normal' | 'Advertencia' | 'Alerta';
 
+interface AlertThresholds {
+  tempAlertMin: number;
+  tempWarningMax: number;
+  tempAlertMax: number;
+  humWarningMax: number;
+  humAlertMax: number;
+}
+
+const DEFAULT_ALERT_THRESHOLDS: AlertThresholds = {
+  tempAlertMin: 5,
+  tempWarningMax: 26,
+  tempAlertMax: 30,
+  humWarningMax: 65,
+  humAlertMax: 75,
+};
+
+function validateAlertThresholdsInput(
+  raw: unknown
+): { valid: true; thresholds: AlertThresholds } | { valid: false; error: string } {
+  if (!raw || typeof raw !== 'object') {
+    return { valid: false, error: 'Datos de configuración inválidos.' };
+  }
+  const obj = raw as Record<string, unknown>;
+  const tempAlertMin = Number(obj.tempAlertMin);
+  const tempWarningMax = Number(obj.tempWarningMax);
+  const tempAlertMax = Number(obj.tempAlertMax);
+  const humWarningMax = Number(obj.humWarningMax);
+  const humAlertMax = Number(obj.humAlertMax);
+
+  const nums = [tempAlertMin, tempWarningMax, tempAlertMax, humWarningMax, humAlertMax];
+  if (nums.some((n) => !Number.isFinite(n))) {
+    return { valid: false, error: 'Todos los umbrales deben ser números válidos.' };
+  }
+  if (tempAlertMin < -60 || tempAlertMax > 150) {
+    return { valid: false, error: 'Los límites de temperatura deben estar entre -60 °C y 150 °C.' };
+  }
+  if (!(tempAlertMin < tempWarningMax && tempWarningMax < tempAlertMax)) {
+    return {
+      valid: false,
+      error: 'Debe cumplirse: Temp. mínima alerta < Temp. advertencia < Temp. máxima alerta.',
+    };
+  }
+  if (humWarningMax < 0 || humAlertMax > 100 || humWarningMax > humAlertMax) {
+    return {
+      valid: false,
+      error: 'La humedad debe estar entre 0% y 100%, con Advertencia ≤ Alerta.',
+    };
+  }
+  return {
+    valid: true,
+    thresholds: {
+      tempAlertMin: Number(tempAlertMin.toFixed(1)),
+      tempWarningMax: Number(tempWarningMax.toFixed(1)),
+      tempAlertMax: Number(tempAlertMax.toFixed(1)),
+      humWarningMax: Number(humWarningMax.toFixed(1)),
+      humAlertMax: Number(humAlertMax.toFixed(1)),
+    },
+  };
+}
+
 interface InspectionRecord {
   id: string;
   fecha: string;
@@ -77,12 +137,21 @@ function toCelsius(temp: number, unit: TempUnit): number {
   return unit === '°F' ? ((temp - 32) * 5) / 9 : temp;
 }
 
-function computeStatus(temperatura: number, unidadTemp: TempUnit, humedad: number): RecordStatus {
+function computeStatus(
+  temperatura: number,
+  unidadTemp: TempUnit,
+  humedad: number,
+  thresholds: AlertThresholds = DEFAULT_ALERT_THRESHOLDS
+): RecordStatus {
   const tempC = toCelsius(temperatura, unidadTemp);
-  if (tempC > 30 || tempC < 5 || humedad > 75) {
+  if (
+    tempC > thresholds.tempAlertMax ||
+    tempC < thresholds.tempAlertMin ||
+    humedad > thresholds.humAlertMax
+  ) {
     return 'Alerta';
   }
-  if (tempC > 26 || humedad > 65) {
+  if (tempC > thresholds.tempWarningMax || humedad > thresholds.humWarningMax) {
     return 'Advertencia';
   }
   return 'Normal';
@@ -230,8 +299,10 @@ function createStorageHelpers(dataDir: string) {
   const resolvedDataDir = path.resolve(dataDir);
   const recordsFile = path.join(resolvedDataDir, 'records.json');
   const authFile = path.join(resolvedDataDir, 'auth-credentials.json');
+  const settingsFile = path.join(resolvedDataDir, 'settings.json');
   let cachedRecords: InspectionRecord[] | null = null;
   let cachedCreds: CredentialsStore | null = null;
+  let cachedThresholds: AlertThresholds | null = null;
 
   function ensureStorage(): void {
     if (!fs.existsSync(resolvedDataDir)) {
@@ -284,7 +355,39 @@ function createStorageHelpers(dataDir: string) {
     fs.writeFileSync(authFile, JSON.stringify(store, null, 2), { encoding: 'utf-8', mode: 0o600 });
   }
 
-  return { readRecords, writeRecords, readCredentials, writeCredentials };
+  function readThresholds(): AlertThresholds {
+    if (cachedThresholds) return { ...cachedThresholds };
+    ensureStorage();
+    if (!fs.existsSync(settingsFile)) {
+      cachedThresholds = { ...DEFAULT_ALERT_THRESHOLDS };
+      return { ...cachedThresholds };
+    }
+    try {
+      const raw = fs.readFileSync(settingsFile, 'utf-8');
+      const parsed = JSON.parse(raw);
+      const checked = validateAlertThresholdsInput(parsed);
+      cachedThresholds = checked.valid ? checked.thresholds : { ...DEFAULT_ALERT_THRESHOLDS };
+      return { ...cachedThresholds };
+    } catch {
+      cachedThresholds = { ...DEFAULT_ALERT_THRESHOLDS };
+      return { ...cachedThresholds };
+    }
+  }
+
+  function writeThresholds(thresholds: AlertThresholds): void {
+    ensureStorage();
+    cachedThresholds = { ...thresholds };
+    fs.writeFileSync(settingsFile, JSON.stringify(thresholds, null, 2), 'utf-8');
+  }
+
+  return {
+    readRecords,
+    writeRecords,
+    readCredentials,
+    writeCredentials,
+    readThresholds,
+    writeThresholds,
+  };
 }
 
 function hashPasswordScrypt(password: string): { salt: string; hash: string } {
@@ -385,7 +488,14 @@ function getGeminiClient(): GoogleGenAI | null {
 export async function createApp(options?: { dataDir?: string; attachFrontend?: boolean }) {
   const app = express();
   const dataDir = options?.dataDir || DEFAULT_DATA_DIR;
-  const { readRecords, writeRecords, readCredentials, writeCredentials } = createStorageHelpers(dataDir);
+  const {
+    readRecords,
+    writeRecords,
+    readCredentials,
+    writeCredentials,
+    readThresholds,
+    writeThresholds,
+  } = createStorageHelpers(dataDir);
 
   const loginFailures = new Map<string, { count: number; resetAt: number }>();
   const claimedInFlight = new Set<UserRole>();
@@ -708,7 +818,7 @@ export async function createApp(options?: { dataDir?: string; attachFrontend?: b
       humedad: Number(humNum.toFixed(1)),
       observaciones:
         session.role === 'admin' && typeof observaciones === 'string' ? observaciones.trim() : '',
-      estado: computeStatus(tempNum, cleanUnit, humNum),
+      estado: computeStatus(tempNum, cleanUnit, humNum, readThresholds()),
       capturadoPor: typeof capturadoPor === 'string' ? capturadoPor.trim() : 'Operador',
       tipoInstrumento: typeof tipoInstrumento === 'string' ? tipoInstrumento.trim() : undefined,
       createdAt: new Date().toISOString(),
@@ -862,7 +972,7 @@ export async function createApp(options?: { dataDir?: string; attachFrontend?: b
       unidadTemp: cleanUnit,
       humedad: Number(humNum.toFixed(1)),
       observaciones: typeof observaciones === 'string' ? observaciones.trim() : existing.observaciones,
-      estado: computeStatus(tempNum, cleanUnit, humNum),
+      estado: computeStatus(tempNum, cleanUnit, humNum, readThresholds()),
     };
     if (cleanBarco !== 'Sin asignar' && ubicacion !== 'Sin asignar') {
       updated.enDevolucion = false;
@@ -875,6 +985,45 @@ export async function createApp(options?: { dataDir?: string; attachFrontend?: b
     records[idx] = updated;
     writeRecords(records);
     res.json({ record: updated });
+  });
+
+  app.get('/api/settings/thresholds', requireAuth, (_req: Request, res: Response) => {
+    res.json({ thresholds: readThresholds() });
+  });
+
+  app.put('/api/settings/thresholds', requireAdmin, (req: Request, res: Response) => {
+    const checked = validateAlertThresholdsInput(req.body?.thresholds ?? req.body);
+    if (!checked.valid) {
+      res.status(400).json({ error: checked.error });
+      return;
+    }
+
+    const thresholds = checked.thresholds;
+    writeThresholds(thresholds);
+
+    const recalculate = req.body?.recalculate !== false;
+    let updatedCount = 0;
+    const records = readRecords();
+    const nextRecords = recalculate
+      ? records.map((r) => {
+          const nextEstado = computeStatus(r.temperatura, r.unidadTemp, r.humedad, thresholds);
+          if (nextEstado !== r.estado) {
+            updatedCount++;
+            return { ...r, estado: nextEstado };
+          }
+          return r;
+        })
+      : records;
+
+    if (recalculate && updatedCount > 0) {
+      writeRecords(nextRecords);
+    }
+
+    res.json({
+      thresholds,
+      updatedCount,
+      records: nextRecords,
+    });
   });
 
   app.delete('/api/records', requireAdmin, (_req: Request, res: Response) => {
@@ -955,7 +1104,7 @@ export async function createApp(options?: { dataDir?: string; attachFrontend?: b
         unidadTemp: cleanUnit,
         humedad: cleanHum,
         observaciones: typeof r.observaciones === 'string' ? r.observaciones.trim().slice(0, 500) : '',
-        estado: computeStatus(cleanTemp, cleanUnit, cleanHum),
+        estado: computeStatus(cleanTemp, cleanUnit, cleanHum, readThresholds()),
         createdAt:
           typeof r.createdAt === 'string' && r.createdAt.trim()
             ? r.createdAt.trim()
