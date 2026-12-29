@@ -28,10 +28,14 @@ test('Firestore Blueprint: matches all collections secured in firestore.rules', 
   assert.ok(collectionPaths.includes('/inspection_records/{recordId}'));
   assert.ok(collectionPaths.includes('/admins/{adminUid}'));
   assert.ok(collectionPaths.includes('/settings/{settingId}'));
+  assert.ok(collectionPaths.includes('/raw_materials/{materialId}'));
+  assert.ok(collectionPaths.includes('/inventory_periods/{monthId}'));
 
   const schemaProps = blueprint.entities.InspectionRecord.properties;
   assert.equal(schemaProps.observaciones.maxLength, 500);
   assert.equal(schemaProps.barco.maxLength, 100);
   assert.ok(rulesText.includes(`data.observaciones.size() <= ${schemaProps.observaciones.maxLength}`));
   assert.ok(rulesText.includes(`data.barco.size() <= ${schemaProps.barco.maxLength}`));
+  assert.match(rulesText, /match\s+\/raw_materials\/\{materialId\}[\s\S]*allow get, list:\s*if isAdmin\(\);/);
+  assert.match(rulesText, /match\s+\/inventory_periods\/\{monthId\}[\s\S]*allow get, list:\s*if isAdmin\(\);/);
 });

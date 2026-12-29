@@ -19,6 +19,7 @@ import {
   LogOut,
   Menu,
   Moon,
+  Package,
   Plus,
   Settings,
   Sun,
@@ -64,7 +65,11 @@ const BackupModal = lazy(() =>
 const SettingsView = lazy(() =>
   import('./components/SettingsView').then((m) => ({ default: m.SettingsView }))
 );
+const InventoryView = lazy(() =>
+  import('./components/InventoryView').then((m) => ({ default: m.InventoryView }))
+);
 import type { AssignmentFilterMode } from './components/AdminAssignmentView';
+import type { ParsedMaterialImportRow } from './components/InventoryCatalogImportModal';
 import type { EditRecordPatch } from './components/EditRecordModal';
 import { apiFetch, clearAppSession, setOnUnauthorized } from './lib/appSession';
 import {
@@ -90,8 +95,21 @@ import {
   fetchFirestoreThresholds,
   saveFirestoreThresholds,
 } from './services/firestoreSettings';
+import {
+  deleteFirestoreMaterial,
+  fetchFirestoreMaterials,
+  fetchFirestorePeriodPair,
+  importFirestoreMaterials,
+  saveFirestorePeriod,
+} from './services/firestoreInventory';
+import {
+  InventoryPeriod,
+  RawMaterial,
+  createEmptyPeriod,
+  getCurrentMonthKey,
+} from './types/rawMaterialInventory';
 
-type AdminTab = 'dashboard' | 'assign' | 'assignments' | 'capture' | 'reports' | 'workspace' | 'settings';
+type AdminTab = 'dashboard' | 'assign' | 'assignments' | 'capture' | 'inventory' | 'reports' | 'workspace' | 'settings';
 
 export default function App() {
   const [role, setRole] = useState<UserRole | null>(null);
@@ -117,6 +135,16 @@ export default function App() {
   const [records, setRecords] = useState<InspectionRecord[]>([]);
   const [loadingRecords, setLoadingRecords] = useState<boolean>(false);
   const [thresholds, setThresholds] = useState<AlertThresholds>(DEFAULT_ALERT_THRESHOLDS);
+
+  const [inventoryMonth, setInventoryMonth] = useState<string>(() => getCurrentMonthKey());
+  const [materials, setMaterials] = useState<RawMaterial[]>([]);
+  const [inventoryPeriod, setInventoryPeriod] = useState<InventoryPeriod>(() =>
+    createEmptyPeriod(getCurrentMonthKey())
+  );
+  const [previousInventoryPeriod, setPreviousInventoryPeriod] = useState<InventoryPeriod | null>(
+    null
+  );
+  const [loadingInventory, setLoadingInventory] = useState<boolean>(false);
 
   const [localRecordsSnapshot, setLocalRecordsSnapshot] = useState<InspectionRecord[]>([]);
   const [importingLocal, setImportingLocal] = useState<boolean>(false);
@@ -229,6 +257,75 @@ export default function App() {
     };
   }, [role, authReady, isFirestoreActive, firebaseUser]);
 
+  useEffect(() => {
+    if (role !== 'admin' || !authReady || (adminTab !== 'inventory' && adminTab !== 'settings')) {
+      return;
+    }
+    let active = true;
+
+    const loadInventory = async () => {
+      if (adminTab === 'inventory') setLoadingInventory(true);
+      setFirestoreError('');
+      try {
+        if (isFirestoreActive && firebaseUser) {
+          if (adminTab === 'settings') {
+            const fsMaterials = await fetchFirestoreMaterials();
+            if (!active) return;
+            setMaterials(fsMaterials);
+          } else {
+            const [fsMaterials, pair] = await Promise.all([
+              fetchFirestoreMaterials(),
+              fetchFirestorePeriodPair(inventoryMonth),
+            ]);
+            if (!active) return;
+            setMaterials(fsMaterials);
+            setInventoryPeriod(pair.period);
+            setPreviousInventoryPeriod(pair.previousPeriod);
+          }
+        } else {
+          if (adminTab === 'settings') {
+            const matRes = await apiFetch('/api/inventory/materials');
+            const matData = await matRes.json();
+            if (!active) return;
+            if (!matRes.ok) {
+              throw new Error(matData?.error || 'No se pudo cargar el catálogo de materias primas.');
+            }
+            setMaterials(Array.isArray(matData.materials) ? matData.materials : []);
+          } else {
+            const [matRes, perRes] = await Promise.all([
+              apiFetch('/api/inventory/materials'),
+              apiFetch(`/api/inventory/periods/${encodeURIComponent(inventoryMonth)}`),
+            ]);
+            const [matData, perData] = await Promise.all([matRes.json(), perRes.json()]);
+            if (!active) return;
+            if (!matRes.ok) {
+              throw new Error(matData?.error || 'No se pudo cargar el catálogo de materias primas.');
+            }
+            if (!perRes.ok) {
+              throw new Error(perData?.error || 'No se pudo cargar el periodo de inventario.');
+            }
+            setMaterials(Array.isArray(matData.materials) ? matData.materials : []);
+            setInventoryPeriod(perData.period ?? createEmptyPeriod(inventoryMonth));
+            setPreviousInventoryPeriod(perData.previousPeriod ?? null);
+          }
+        }
+      } catch (err: unknown) {
+        if (active) {
+          setFirestoreError(
+            err instanceof Error ? err.message : 'No se pudo cargar el módulo de inventario.'
+          );
+        }
+      } finally {
+        if (active && adminTab === 'inventory') setLoadingInventory(false);
+      }
+    };
+
+    void loadInventory();
+    return () => {
+      active = false;
+    };
+  }, [role, authReady, adminTab, inventoryMonth, isFirestoreActive, firebaseUser]);
+
   const knownVessels = useMemo(() => {
     return Array.from(new Set(records.map((r) => r.barco).filter((v) => v && v !== 'Sin asignar')));
   }, [records]);
@@ -264,6 +361,9 @@ export default function App() {
     setRole(null);
     setPasswordModalOpen(false);
     setBackupModalOpen(false);
+    setMaterials([]);
+    setInventoryPeriod(createEmptyPeriod(getCurrentMonthKey()));
+    setPreviousInventoryPeriod(null);
     setSyncNotice('');
     setFirestoreError('');
   };
@@ -533,6 +633,79 @@ export default function App() {
     return { updatedCount: Number(data?.updatedCount ?? 0) };
   };
 
+  const handleImportMaterials = async (
+    items: ParsedMaterialImportRow[],
+    mode: 'upsert' | 'skip_existing'
+  ): Promise<{ createdCount: number; updatedCount: number; skippedCount: number }> => {
+    if (isFirestoreActive) {
+      const result = await importFirestoreMaterials(items, materials, mode);
+      setMaterials(result.materials);
+      return {
+        createdCount: result.createdCount,
+        updatedCount: result.updatedCount,
+        skippedCount: result.skippedCount,
+      };
+    }
+
+    const res = await apiFetch('/api/inventory/materials/import', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ materials: items, mode }),
+    });
+    const data = await res.json();
+    if (!res.ok) {
+      throw new Error(data?.error || 'No se pudo importar el catálogo de materias primas.');
+    }
+    if (Array.isArray(data?.materials)) {
+      setMaterials(data.materials as RawMaterial[]);
+    }
+    return {
+      createdCount: Number(data?.createdCount ?? 0),
+      updatedCount: Number(data?.updatedCount ?? 0),
+      skippedCount: Number(data?.skippedCount ?? 0),
+    };
+  };
+
+  const handleDeleteMaterial = async (id: string): Promise<void> => {
+    if (isFirestoreActive) {
+      await deleteFirestoreMaterial(id);
+      setMaterials((prev) => prev.filter((m) => m.id !== id));
+      return;
+    }
+
+    const res = await apiFetch(`/api/inventory/materials/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+    });
+    if (!res.ok) {
+      const data = await res.json().catch(() => ({}));
+      throw new Error(data?.error || 'No se pudo eliminar la materia prima.');
+    }
+    setMaterials((prev) => prev.filter((m) => m.id !== id));
+  };
+
+  const handleSaveInventoryPeriod = async (next: InventoryPeriod): Promise<void> => {
+    if (isFirestoreActive) {
+      const saved = await saveFirestorePeriod(next);
+      setInventoryPeriod(saved);
+      return;
+    }
+
+    const res = await apiFetch(`/api/inventory/periods/${encodeURIComponent(next.month)}`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(next),
+    });
+    const data = await res.json();
+    if (!res.ok) {
+      throw new Error(data?.error || 'No se pudo guardar el inventario mensual.');
+    }
+    if (data?.period) {
+      setInventoryPeriod(data.period as InventoryPeriod);
+    } else {
+      setInventoryPeriod(next);
+    }
+  };
+
   if (role === null) {
     return (
       <>
@@ -577,6 +750,12 @@ export default function App() {
       label: 'Nueva Captura',
       icon: Camera,
       onSelect: () => setAdminTab('capture'),
+    },
+    {
+      id: 'inventory',
+      label: 'Inventario',
+      icon: Package,
+      onSelect: () => setAdminTab('inventory'),
     },
     {
       id: 'reports',
@@ -959,6 +1138,20 @@ export default function App() {
                 thresholds={thresholds}
               />
             )}
+            {adminTab === 'inventory' && (
+              <InventoryView
+                month={inventoryMonth}
+                onChangeMonth={setInventoryMonth}
+                materials={materials}
+                period={inventoryPeriod}
+                previousPeriod={previousInventoryPeriod}
+                loading={loadingInventory}
+                isFirestoreActive={isFirestoreActive}
+                onImportMaterials={handleImportMaterials}
+                onDeleteMaterial={handleDeleteMaterial}
+                onSavePeriod={handleSaveInventoryPeriod}
+              />
+            )}
             {adminTab === 'reports' && (
               <ReportBuilderView
                 key={reportSeed.key}
@@ -981,6 +1174,9 @@ export default function App() {
                 records={records}
                 isFirestoreActive={isFirestoreActive}
                 onSaveThresholds={handleSaveThresholds}
+                materials={materials}
+                onImportMaterials={handleImportMaterials}
+                onDeleteMaterial={handleDeleteMaterial}
               />
             )}
           </Suspense>

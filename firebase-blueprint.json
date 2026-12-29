@@ -192,6 +192,89 @@
         "humAlertMax",
         "updatedAt"
       ]
+    },
+    "RawMaterial": {
+      "title": "RawMaterial",
+      "description": "Catálogo maestro de materias primas de la fábrica de concentrado (solo Administrador).",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "codigo": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "nombre": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "cliente": {
+          "type": "string",
+          "enum": ["IDC", "KIKIRIKI", "FABRICA"],
+          "maxLength": 16
+        },
+        "unidadBase": {
+          "type": "string",
+          "enum": ["lb", "kg", "qq"],
+          "maxLength": 4
+        },
+        "pesoPorBolsa": {
+          "type": "number"
+        },
+        "categoria": {
+          "type": "string",
+          "maxLength": 60
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["id", "codigo", "nombre", "unidadBase", "updatedAt"]
+    },
+    "InventoryPeriod": {
+      "title": "InventoryPeriod",
+      "description": "Cierre mensual de inventario de materias primas en quintales, con conteos, ajustes y saldos teóricos (solo Administrador).",
+      "type": "object",
+      "properties": {
+        "month": {
+          "type": "string",
+          "minLength": 7,
+          "maxLength": 7,
+          "pattern": "^\\d{4}-\\d{2}$"
+        },
+        "status": {
+          "type": "string",
+          "enum": ["open", "closed"],
+          "maxLength": 10
+        },
+        "entries": {
+          "type": "array",
+          "maxItems": 1000
+        },
+        "theoreticals": {
+          "type": "object"
+        },
+        "closedAt": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "reopenedAt": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["month", "status", "entries", "theoreticals", "updatedAt"]
     }
   },
   "firestore": {
@@ -206,6 +289,14 @@
     "/settings/{settingId}": {
       "schema": { "$ref": "#/entities/AlertThresholds" },
       "description": "Configuraciones operativas globales (documento 'thresholds')."
+    },
+    "/raw_materials/{materialId}": {
+      "schema": { "$ref": "#/entities/RawMaterial" },
+      "description": "Catálogo de materias primas para inventarios mensuales (solo Administrador)."
+    },
+    "/inventory_periods/{monthId}": {
+      "schema": { "$ref": "#/entities/InventoryPeriod" },
+      "description": "Periodos mensuales de cierre de inventario de materias primas (solo Administrador)."
     }
   }
 }

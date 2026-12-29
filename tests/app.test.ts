@@ -24,6 +24,22 @@ import {
   parseAndValidateBackup,
   stringifyBackup,
 } from '../src/utils/backup.ts';
+import {
+  buildConsolidatedRows,
+  computeEntryMeasurement,
+  createEmptyPeriod,
+  formatInventoryClientLabel,
+  normalizeInventoryClient,
+  sortConsolidatedRows,
+  type InventoryPeriod,
+  type RawMaterial,
+} from '../src/types/rawMaterialInventory.ts';
+import * as XLSX from 'xlsx';
+import {
+  buildSheetRecords,
+  detectHasHeaderRow,
+  extractSheetMatrix,
+} from '../src/utils/excelSheet.ts';
 import { createApp } from '../server.ts';
 import vercelHandler from '../api/index.ts';
 
@@ -691,5 +707,426 @@ test('Settings: GET/PUT /api/settings/thresholds enforces RBAC, validates bounds
   assert.equal(restoreBody.updatedCount, 1);
   const restoredRecord = (restoreBody.records as InspectionRecord[]).find((r) => r.id === created.id);
   assert.equal(restoredRecord?.estado, 'Normal');
+});
+
+test('Inventory domain: converts bags, pallets, direct units and adjustments to quintales using 2.2046', () => {
+  // 10 bolsas de 45 kg -> 450 kg * 2.2046 = 992.07 lb -> 9.9207 qq
+  const bags = computeEntryMeasurement({
+    modo: 'bags',
+    bolsas: 10,
+    cantidad: 45,
+    unidad: 'kg',
+  });
+  assert.equal(bags.totalKg, 450);
+  assert.equal(bags.totalLb, 992.07);
+  assert.equal(bags.totalQq, 9.9207);
+
+  // 2 tarimas * 20 bolsas * 50 lb = 2000 lb -> 20 qq
+  const pallets = computeEntryMeasurement({
+    modo: 'pallets',
+    tarimas: 2,
+    bolsas: 20,
+    cantidad: 50,
+    unidad: 'lb',
+  });
+  assert.equal(pallets.totalLb, 2000);
+  assert.equal(pallets.totalQq, 20);
+
+  // Negative adjustment: -2.5 qq
+  const adj = computeEntryMeasurement({
+    modo: 'direct',
+    cantidad: 2.5,
+    unidad: 'qq',
+    signo: -1,
+  });
+  assert.equal(adj.totalQq, -2.5);
+  assert.equal(adj.totalLb, -250);
+
+  const materials: RawMaterial[] = [
+    { id: 'MP-001', codigo: 'MP-001', nombre: 'Maíz Amarillo', unidadBase: 'kg', updatedAt: '2026-12-01T00:00:00.000Z' },
+  ];
+  const prevPeriod: InventoryPeriod = {
+    ...createEmptyPeriod('2026-11'),
+    entries: [
+      {
+        id: 'E-PREV-1',
+        codigo: 'MP-001',
+        nombre: 'Maíz Amarillo',
+        tipo: 'count',
+        modo: 'direct',
+        signo: 1,
+        cantidad: 25,
+        unidad: 'qq',
+        totalKg: 1133.9926,
+        totalLb: 2500,
+        totalQq: 25,
+        resumenOriginal: '25 qq',
+        createdAt: '2026-11-30T10:00:00.000Z',
+      },
+    ],
+  };
+  const currentPeriod: InventoryPeriod = {
+    ...createEmptyPeriod('2026-12'),
+    theoreticals: { 'MP-001': 28 },
+    entries: [
+      {
+        id: 'E-1',
+        codigo: 'MP-001',
+        nombre: 'Maíz Amarillo',
+        tipo: 'count',
+        modo: 'bags',
+        signo: 1,
+        bolsas: 10,
+        cantidad: 45,
+        unidad: 'kg',
+        totalKg: bags.totalKg,
+        totalLb: bags.totalLb,
+        totalQq: bags.totalQq,
+        resumenOriginal: bags.resumenOriginal,
+        createdAt: '2026-12-29T10:00:00.000Z',
+      },
+      {
+        id: 'E-2',
+        codigo: 'MP-001',
+        nombre: 'Maíz Amarillo',
+        tipo: 'count',
+        modo: 'pallets',
+        signo: 1,
+        tarimas: 2,
+        bolsas: 20,
+        cantidad: 50,
+        unidad: 'lb',
+        totalKg: pallets.totalKg,
+        totalLb: pallets.totalLb,
+        totalQq: pallets.totalQq,
+        resumenOriginal: pallets.resumenOriginal,
+        createdAt: '2026-12-29T11:00:00.000Z',
+      },
+      {
+        id: 'E-ADJ',
+        codigo: 'MP-001',
+        nombre: 'Maíz Amarillo',
+        tipo: 'adjustment',
+        modo: 'direct',
+        signo: -1,
+        cantidad: 2.5,
+        unidad: 'qq',
+        totalKg: adj.totalKg,
+        totalLb: adj.totalLb,
+        totalQq: adj.totalQq,
+        resumenOriginal: adj.resumenOriginal,
+        motivo: 'Merma por humedad',
+        createdAt: '2026-12-29T12:00:00.000Z',
+      },
+    ],
+  };
+
+  const [row] = buildConsolidatedRows(materials, currentPeriod, prevPeriod);
+  assert.equal(row.fisicoQq, 29.9207);
+  assert.equal(row.ajusteQq, -2.5);
+  assert.equal(row.totalFinalQq, 27.4207);
+  assert.equal(row.teoricoQq, 28);
+  assert.equal(row.diffTeoricoQq, -0.5793);
+  assert.equal(row.mesAnteriorQq, 25);
+  assert.equal(row.varMesAntQq, 2.4207);
+  assert.equal(row.adjustmentCount, 1);
+});
+
+test('Inventory API: enforces admin-only RBAC, imports catalog, compares prior month, and locks closed periods', async () => {
+  const opLogin = await fetch(`${baseUrl}/api/auth/login`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ role: 'operator', password: 'op-new-password' }),
+  });
+  const { token: opToken } = await opLogin.json();
+
+  const adminLogin = await fetch(`${baseUrl}/api/auth/login`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ role: 'admin', password: 'admin-master-pass' }),
+  });
+  const { token: adminToken } = await adminLogin.json();
+
+  // Operator strictly blocked (403) from all raw-material inventory endpoints
+  assert.equal(
+    (await fetch(`${baseUrl}/api/inventory/materials`, { headers: { Authorization: `Bearer ${opToken}` } })).status,
+    403
+  );
+  assert.equal(
+    (await fetch(`${baseUrl}/api/inventory/periods/2026-12`, { headers: { Authorization: `Bearer ${opToken}` } })).status,
+    403
+  );
+  assert.equal(
+    (
+      await fetch(`${baseUrl}/api/inventory/materials/import`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${opToken}` },
+        body: JSON.stringify({ materials: [{ codigo: 'MP-X', nombre: 'Bloqueada', unidadBase: 'kg' }], mode: 'upsert' }),
+      })
+    ).status,
+    403
+  );
+
+  // Admin imports catalog
+  const importRes = await fetch(`${baseUrl}/api/inventory/materials/import`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminToken}` },
+    body: JSON.stringify({
+      mode: 'upsert',
+      materials: [
+        { codigo: 'MP-001', nombre: 'Maíz Amarillo', unidadBase: 'kg', pesoPorBolsa: 45 },
+        { codigo: 'MP-002', nombre: 'Harina de Soya', unidadBase: 'lb', pesoPorBolsa: 100 },
+      ],
+    }),
+  });
+  assert.equal(importRes.status, 200);
+  const importBody = await importRes.json();
+  assert.equal(importBody.createdCount, 2);
+  assert.equal(importBody.materials.length, 2);
+
+  // Save previous month (2026-11)
+  const prevRes = await fetch(`${baseUrl}/api/inventory/periods/2026-11`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminToken}` },
+    body: JSON.stringify({
+      month: '2026-11',
+      status: 'closed',
+      theoreticals: { 'MP-001': 10 },
+      entries: [
+        {
+          id: 'E-NOV-1',
+          codigo: 'MP-001',
+          nombre: 'Maíz Amarillo',
+          tipo: 'count',
+          modo: 'bags',
+          signo: 1,
+          bolsas: 10,
+          cantidad: 45,
+          unidad: 'kg',
+          totalKg: 450,
+          totalLb: 992.07,
+          totalQq: 9.9207,
+          resumenOriginal: '10 bolsas × 45 kg',
+          createdAt: '2026-11-30T15:00:00.000Z',
+        },
+      ],
+    }),
+  });
+  assert.equal(prevRes.status, 200);
+
+  // Fetch 2026-12 returns previousPeriod = 2026-11
+  const pairRes = await fetch(`${baseUrl}/api/inventory/periods/2026-12`, {
+    headers: { Authorization: `Bearer ${adminToken}` },
+  });
+  assert.equal(pairRes.status, 200);
+  const pairBody = await pairRes.json();
+  assert.equal(pairBody.previousPeriod?.month, '2026-11');
+  assert.equal(pairBody.previousPeriod?.status, 'closed');
+
+  // Close 2026-12
+  const closeRes = await fetch(`${baseUrl}/api/inventory/periods/2026-12`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminToken}` },
+    body: JSON.stringify({
+      month: '2026-12',
+      status: 'closed',
+      theoreticals: { 'MP-001': 12 },
+      entries: [],
+    }),
+  });
+  assert.equal(closeRes.status, 200);
+
+  // Editing an already closed period while leaving status=closed must be rejected with 409
+  const lockedRes = await fetch(`${baseUrl}/api/inventory/periods/2026-12`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminToken}` },
+    body: JSON.stringify({
+      month: '2026-12',
+      status: 'closed',
+      theoreticals: { 'MP-001': 99 },
+      entries: [],
+    }),
+  });
+  assert.equal(lockedRes.status, 409);
+
+  // Reopening 2026-12 succeeds
+  const reopenRes = await fetch(`${baseUrl}/api/inventory/periods/2026-12`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminToken}` },
+    body: JSON.stringify({
+      month: '2026-12',
+      status: 'open',
+      theoreticals: { 'MP-001': 12 },
+      entries: [],
+    }),
+  });
+  assert.equal(reopenRes.status, 200);
+  const reopenBody = await reopenRes.json();
+  assert.equal(reopenBody.period.status, 'open');
+});
+
+test('Inventory sorting: orders numeric codes naturally (6, 7, 10) and alphabetically by name with paired code', () => {
+  const mats: RawMaterial[] = [
+    { id: '10', codigo: '10', nombre: 'Afrecho de Trigo', unidadBase: 'kg', updatedAt: '2026-12-01T00:00:00.000Z' },
+    { id: '6', codigo: '6', nombre: 'Maíz Amarillo', unidadBase: 'kg', updatedAt: '2026-12-01T00:00:00.000Z' },
+    { id: '7', codigo: '7', nombre: 'Harina de Soya', unidadBase: 'lb', updatedAt: '2026-12-01T00:00:00.000Z' },
+  ];
+  const period: InventoryPeriod = {
+    ...createEmptyPeriod('2026-12'),
+    theoreticals: { '10': 5, '6': 8, '7': 12 },
+  };
+  const rows = buildConsolidatedRows(mats, period, null);
+
+  assert.deepEqual(
+    sortConsolidatedRows(rows, 'code_asc').map((r) => r.codigo),
+    ['6', '7', '10']
+  );
+  assert.deepEqual(
+    sortConsolidatedRows(rows, 'code_desc').map((r) => r.codigo),
+    ['10', '7', '6']
+  );
+  assert.deepEqual(
+    sortConsolidatedRows(rows, 'name_asc').map((r) => `${r.codigo}:${r.nombre}`),
+    ['10:Afrecho de Trigo', '7:Harina de Soya', '6:Maíz Amarillo']
+  );
+  assert.deepEqual(
+    sortConsolidatedRows(rows, 'name_desc').map((r) => `${r.codigo}:${r.nombre}`),
+    ['6:Maíz Amarillo', '7:Harina de Soya', '10:Afrecho de Trigo']
+  );
+});
+
+test('Inventory clients: keeps IDC, KIKIRIKI and FABRICA isolated when sharing code 6 and reflects edits in ALL view', () => {
+  assert.equal(normalizeInventoryClient('Fábrica'), 'FABRICA');
+  assert.equal(normalizeInventoryClient('Propio'), 'FABRICA');
+  assert.equal(normalizeInventoryClient('EGSA'), 'FABRICA');
+  assert.equal(formatInventoryClientLabel('FABRICA'), 'Fábrica');
+
+  const mats: RawMaterial[] = [
+    { id: 'IDC-6', codigo: '6', nombre: 'Maíz IDC', cliente: 'IDC', unidadBase: 'kg', updatedAt: '2026-12-01T00:00:00.000Z' },
+    { id: 'KIKIRIKI-6', codigo: '6', nombre: 'Soya Kikiriki', cliente: 'KIKIRIKI', unidadBase: 'kg', updatedAt: '2026-12-01T00:00:00.000Z' },
+    { id: 'FABRICA-6', codigo: '6', nombre: 'Calcio Grueso', cliente: 'FABRICA', unidadBase: 'kg', updatedAt: '2026-12-01T00:00:00.000Z' },
+  ];
+  const period: InventoryPeriod = {
+    ...createEmptyPeriod('2026-12'),
+    theoreticals: { 'IDC:6': 10, 'KIKIRIKI:6': 20, 'FABRICA:6': 50 },
+    entries: [
+      {
+        id: 'E-IDC',
+        codigo: '6',
+        nombre: 'Maíz IDC',
+        cliente: 'IDC',
+        tipo: 'count',
+        modo: 'direct',
+        signo: 1,
+        cantidad: 12,
+        unidad: 'qq',
+        totalKg: 544.3164,
+        totalLb: 1200,
+        totalQq: 12,
+        resumenOriginal: '12 qq',
+        createdAt: '2026-12-29T10:00:00.000Z',
+      },
+      {
+        id: 'E-KIK',
+        codigo: '6',
+        nombre: 'Soya Kikiriki',
+        cliente: 'KIKIRIKI',
+        tipo: 'count',
+        modo: 'direct',
+        signo: 1,
+        cantidad: 18,
+        unidad: 'qq',
+        totalKg: 816.4746,
+        totalLb: 1800,
+        totalQq: 18,
+        resumenOriginal: '18 qq',
+        createdAt: '2026-12-29T10:05:00.000Z',
+      },
+      {
+        id: 'E-FAB',
+        codigo: '6',
+        nombre: 'Calcio Grueso',
+        cliente: 'FABRICA',
+        tipo: 'count',
+        modo: 'direct',
+        signo: 1,
+        cantidad: 45,
+        unidad: 'qq',
+        totalKg: 2041.1866,
+        totalLb: 4500,
+        totalQq: 45,
+        resumenOriginal: '45 qq',
+        createdAt: '2026-12-29T10:10:00.000Z',
+      },
+    ],
+  };
+
+  const idcRows = buildConsolidatedRows(mats, period, null, 'IDC');
+  assert.equal(idcRows.length, 1);
+  assert.equal(idcRows[0].cliente, 'IDC');
+  assert.equal(idcRows[0].totalFinalQq, 12);
+  assert.equal(idcRows[0].diffTeoricoQq, 2);
+
+  const kikRows = buildConsolidatedRows(mats, period, null, 'KIKIRIKI');
+  assert.equal(kikRows.length, 1);
+  assert.equal(kikRows[0].cliente, 'KIKIRIKI');
+  assert.equal(kikRows[0].totalFinalQq, 18);
+  assert.equal(kikRows[0].diffTeoricoQq, -2);
+
+  const fabRows = buildConsolidatedRows(mats, period, null, 'FABRICA');
+  assert.equal(fabRows.length, 1);
+  assert.equal(fabRows[0].cliente, 'FABRICA');
+  assert.equal(fabRows[0].totalFinalQq, 45);
+  assert.equal(fabRows[0].diffTeoricoQq, -5);
+
+  const allRows = buildConsolidatedRows(mats, period, null, 'ALL');
+  assert.equal(allRows.length, 3);
+  assert.equal(allRows.reduce((s, r) => s + r.totalFinalQq, 0), 75);
+});
+
+test('Excel import helper: preserves all 10 rows when file starts at E7:F16 without headers', () => {
+  const wb = XLSX.utils.book_new();
+  const ws = XLSX.utils.aoa_to_sheet([]);
+  XLSX.utils.sheet_add_aoa(
+    ws,
+    [
+      [63, 'AVICAL PREMIX IDC'],
+      [69, 'FLORFENICOL PREMIX IDC'],
+      [75, 'GUANAMINO IDC'],
+      [76, 'MEATFREE IDC'],
+      [77, 'ECOBIOL IDC'],
+      [79, 'NUCLEO POSTURA IDC'],
+      [81, 'NUCLEO POLLO ENGORDE FINAL IDC'],
+      [80, 'NUCLEO POLLO CRECIMIENTO IDC'],
+      [300, 'NUCLEO CRECIMIENTO POLLO (GOLD) IDC'],
+      [301, 'NUCLEO FINAL POLLO IDC'],
+    ],
+    { origin: 'E7' }
+  );
+  XLSX.utils.book_append_sheet(wb, ws, 'IDC');
+
+  const sheet = extractSheetMatrix(wb);
+  assert.ok(sheet);
+  assert.equal(detectHasHeaderRow(sheet.matrix), false);
+  const { headers, rows } = buildSheetRecords(sheet, false);
+  assert.deepEqual(headers, ['Columna E', 'Columna F']);
+  assert.equal(rows.length, 10);
+  assert.equal(rows[0]['Columna E'], 63);
+  assert.equal(rows[0]['Columna F'], 'AVICAL PREMIX IDC');
+  assert.equal(rows[9]['Columna E'], 301);
+
+  // Also detects real header rows properly
+  const wbWithHeader = XLSX.utils.book_new();
+  const wsWithHeader = XLSX.utils.aoa_to_sheet([
+    ['Codigo', 'Nombre'],
+    [63, 'AVICAL PREMIX IDC'],
+  ]);
+  XLSX.utils.book_append_sheet(wbWithHeader, wsWithHeader, 'IDC');
+  const headerSheet = extractSheetMatrix(wbWithHeader);
+  assert.ok(headerSheet);
+  assert.equal(detectHasHeaderRow(headerSheet.matrix), true);
+  const builtWithHeader = buildSheetRecords(headerSheet, true);
+  assert.equal(builtWithHeader.rows.length, 1);
+  assert.equal(builtWithHeader.rows[0].Codigo, 63);
 });
 

@@ -98,6 +98,97 @@ interface InspectionRecord {
   createdAt: string;
 }
 
+type WeightUnit = 'lb' | 'kg' | 'qq';
+type InventoryClient = 'IDC' | 'KIKIRIKI' | 'FABRICA';
+
+interface RawMaterialItem {
+  id: string;
+  codigo: string;
+  nombre: string;
+  cliente?: InventoryClient;
+  unidadBase: WeightUnit;
+  pesoPorBolsa?: number;
+  categoria?: string;
+  updatedAt: string;
+}
+
+interface InventoryEntryItem {
+  id: string;
+  codigo: string;
+  nombre: string;
+  cliente?: InventoryClient;
+  tipo: 'count' | 'adjustment' | 'excel';
+  modo: 'direct' | 'bags' | 'pallets';
+  signo: 1 | -1;
+  tarimas?: number;
+  bolsas?: number;
+  cantidad: number;
+  unidad: WeightUnit;
+  totalKg: number;
+  totalLb: number;
+  totalQq: number;
+  resumenOriginal: string;
+  motivo?: string;
+  createdAt: string;
+}
+
+interface InventoryPeriodItem {
+  month: string;
+  status: 'open' | 'closed';
+  entries: InventoryEntryItem[];
+  theoreticals: Record<string, number>;
+  closedAt?: string;
+  reopenedAt?: string;
+  updatedAt: string;
+}
+
+function sanitizeMatId(rawCode: string): string {
+  const cleaned = rawCode
+    .trim()
+    .toUpperCase()
+    .replace(/[^A-Z0-9_-]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 64);
+  return cleaned || `MP-${Date.now().toString(36).toUpperCase()}`;
+}
+
+function normalizeClient(val: unknown): InventoryClient | undefined {
+  const s = String(val ?? '')
+    .trim()
+    .toUpperCase();
+  if (s === 'IDC') return 'IDC';
+  if (s === 'KIKIRIKI') return 'KIKIRIKI';
+  if (
+    s === 'FABRICA' ||
+    s === 'FÁBRICA' ||
+    s === 'PROPIO' ||
+    s === 'PROPIA' ||
+    s === 'EGSA' ||
+    s === 'PLANTA' ||
+    s === 'GENERAL'
+  ) {
+    return 'FABRICA';
+  }
+  return undefined;
+}
+
+function buildMatId(rawCode: string, cliente?: InventoryClient): string {
+  const base = sanitizeMatId(rawCode);
+  return cliente ? `${cliente}-${base}`.slice(0, 64) : base;
+}
+
+function getPrevMonth(monthKey: string): string {
+  const m = /^(\d{4})-(\d{2})$/.exec(monthKey);
+  if (!m) return monthKey;
+  let year = Number(m[1]);
+  let month = Number(m[2]) - 1;
+  if (month < 1) {
+    month = 12;
+    year -= 1;
+  }
+  return `${year}-${String(month).padStart(2, '0')}`;
+}
+
 interface StoredCredential {
   salt: string;
   hash: string;
@@ -300,9 +391,13 @@ function createStorageHelpers(dataDir: string) {
   const recordsFile = path.join(resolvedDataDir, 'records.json');
   const authFile = path.join(resolvedDataDir, 'auth-credentials.json');
   const settingsFile = path.join(resolvedDataDir, 'settings.json');
+  const materialsFile = path.join(resolvedDataDir, 'raw-materials.json');
+  const periodsFile = path.join(resolvedDataDir, 'inventory-periods.json');
   let cachedRecords: InspectionRecord[] | null = null;
   let cachedCreds: CredentialsStore | null = null;
   let cachedThresholds: AlertThresholds | null = null;
+  let cachedMaterials: RawMaterialItem[] | null = null;
+  let cachedPeriods: Record<string, InventoryPeriodItem> | null = null;
 
   function ensureStorage(): void {
     if (!fs.existsSync(resolvedDataDir)) {
@@ -380,6 +475,52 @@ function createStorageHelpers(dataDir: string) {
     fs.writeFileSync(settingsFile, JSON.stringify(thresholds, null, 2), 'utf-8');
   }
 
+  function readMaterials(): RawMaterialItem[] {
+    if (cachedMaterials) return cachedMaterials.slice();
+    ensureStorage();
+    if (!fs.existsSync(materialsFile)) {
+      cachedMaterials = [];
+      return [];
+    }
+    try {
+      const parsed = JSON.parse(fs.readFileSync(materialsFile, 'utf-8'));
+      cachedMaterials = Array.isArray(parsed) ? parsed : [];
+      return cachedMaterials.slice();
+    } catch {
+      cachedMaterials = [];
+      return [];
+    }
+  }
+
+  function writeMaterials(items: RawMaterialItem[]): void {
+    ensureStorage();
+    cachedMaterials = items.slice();
+    fs.writeFileSync(materialsFile, JSON.stringify(items, null, 2), 'utf-8');
+  }
+
+  function readPeriodsMap(): Record<string, InventoryPeriodItem> {
+    if (cachedPeriods) return { ...cachedPeriods };
+    ensureStorage();
+    if (!fs.existsSync(periodsFile)) {
+      cachedPeriods = {};
+      return {};
+    }
+    try {
+      const parsed = JSON.parse(fs.readFileSync(periodsFile, 'utf-8'));
+      cachedPeriods = parsed && typeof parsed === 'object' ? parsed : {};
+      return { ...cachedPeriods };
+    } catch {
+      cachedPeriods = {};
+      return {};
+    }
+  }
+
+  function writePeriodsMap(map: Record<string, InventoryPeriodItem>): void {
+    ensureStorage();
+    cachedPeriods = { ...map };
+    fs.writeFileSync(periodsFile, JSON.stringify(map, null, 2), 'utf-8');
+  }
+
   return {
     readRecords,
     writeRecords,
@@ -387,6 +528,10 @@ function createStorageHelpers(dataDir: string) {
     writeCredentials,
     readThresholds,
     writeThresholds,
+    readMaterials,
+    writeMaterials,
+    readPeriodsMap,
+    writePeriodsMap,
   };
 }
 
@@ -495,6 +640,10 @@ export async function createApp(options?: { dataDir?: string; attachFrontend?: b
     writeCredentials,
     readThresholds,
     writeThresholds,
+    readMaterials,
+    writeMaterials,
+    readPeriodsMap,
+    writePeriodsMap,
   } = createStorageHelpers(dataDir);
 
   const loginFailures = new Map<string, { count: number; resetAt: number }>();
@@ -1024,6 +1173,197 @@ export async function createApp(options?: { dataDir?: string; attachFrontend?: b
       updatedCount,
       records: nextRecords,
     });
+  });
+
+  // ---- Admin-Only Raw Material Inventory Module ----
+  app.get('/api/inventory/materials', requireAdmin, (_req: Request, res: Response) => {
+    const materials = readMaterials().sort((a, b) =>
+      a.codigo.localeCompare(b.codigo, 'es', { numeric: true })
+    );
+    res.json({ materials });
+  });
+
+  app.post('/api/inventory/materials/import', requireAdmin, (req: Request, res: Response) => {
+    const { materials: incoming, mode } = req.body ?? {};
+    if (!Array.isArray(incoming) || incoming.length === 0) {
+      res.status(400).json({ error: 'Debe enviar al menos una materia prima válida.' });
+      return;
+    }
+    if (incoming.length > 2000) {
+      res.status(400).json({ error: 'El archivo excede el máximo de 2000 materias primas.' });
+      return;
+    }
+
+    const importMode = mode === 'skip_existing' ? 'skip_existing' : 'upsert';
+    const current = readMaterials();
+    const byId = new Map<string, RawMaterialItem>(current.map((m) => [m.id, m]));
+    let createdCount = 0;
+    let updatedCount = 0;
+    let skippedCount = 0;
+    const nowIso = new Date().toISOString();
+
+    for (const raw of incoming) {
+      if (!raw || typeof raw !== 'object') continue;
+      const r = raw as Record<string, unknown>;
+      const codigo = typeof r.codigo === 'string' ? r.codigo.trim().slice(0, 40) : '';
+      const nombre = typeof r.nombre === 'string' ? r.nombre.trim().slice(0, 120) : '';
+      if (!codigo || !nombre) continue;
+
+      const cliente = normalizeClient(r.cliente);
+      const id = buildMatId(codigo, cliente);
+      const exists = byId.has(id);
+      if (exists && importMode === 'skip_existing') {
+        skippedCount++;
+        continue;
+      }
+
+      const unit: WeightUnit = r.unidadBase === 'lb' || r.unidadBase === 'qq' ? r.unidadBase : 'kg';
+      const item: RawMaterialItem = {
+        id,
+        codigo,
+        nombre,
+        unidadBase: unit,
+        updatedAt: nowIso,
+      };
+      if (cliente) item.cliente = cliente;
+      const bagWeight = Number(r.pesoPorBolsa);
+      if (Number.isFinite(bagWeight) && bagWeight > 0 && bagWeight <= 100000) {
+        item.pesoPorBolsa = bagWeight;
+      }
+      if (typeof r.categoria === 'string' && r.categoria.trim()) {
+        item.categoria = r.categoria.trim().slice(0, 60);
+      }
+
+      if (exists) updatedCount++;
+      else createdCount++;
+      byId.set(id, item);
+    }
+
+    const merged = Array.from(byId.values()).sort(
+      (a, b) =>
+        a.codigo.localeCompare(b.codigo, 'es', { numeric: true }) ||
+        (a.cliente || '').localeCompare(b.cliente || '')
+    );
+    writeMaterials(merged);
+    res.json({ createdCount, updatedCount, skippedCount, materials: merged });
+  });
+
+  app.delete('/api/inventory/materials/:id', requireAdmin, (req: Request, res: Response) => {
+    const { id } = req.params;
+    const current = readMaterials();
+    const next = current.filter((m) => m.id !== id);
+    if (next.length === current.length) {
+      res.status(404).json({ error: 'Materia prima no encontrada.' });
+      return;
+    }
+    writeMaterials(next);
+    res.json({ deletedId: id });
+  });
+
+  app.get('/api/inventory/periods/:month', requireAdmin, (req: Request, res: Response) => {
+    const { month } = req.params;
+    if (!/^\d{4}-\d{2}$/.test(month)) {
+      res.status(400).json({ error: 'Formato de periodo inválido. Use YYYY-MM.' });
+      return;
+    }
+    const map = readPeriodsMap();
+    const period: InventoryPeriodItem = map[month] ?? {
+      month,
+      status: 'open',
+      entries: [],
+      theoreticals: {},
+      updatedAt: new Date().toISOString(),
+    };
+    const prevKey = getPrevMonth(month);
+    const previousPeriod = map[prevKey] ?? null;
+    res.json({ period, previousPeriod });
+  });
+
+  app.put('/api/inventory/periods/:month', requireAdmin, (req: Request, res: Response) => {
+    const { month } = req.params;
+    if (!/^\d{4}-\d{2}$/.test(month)) {
+      res.status(400).json({ error: 'Formato de periodo inválido. Use YYYY-MM.' });
+      return;
+    }
+    const body = req.body ?? {};
+    const status = body.status === 'closed' ? 'closed' : 'open';
+    const rawEntries = Array.isArray(body.entries) ? body.entries : [];
+    if (rawEntries.length > 1000) {
+      res.status(400).json({ error: 'El periodo excede el máximo de 1000 movimientos.' });
+      return;
+    }
+
+    const map = readPeriodsMap();
+    const existing = map[month];
+    if (existing?.status === 'closed' && status === 'closed') {
+      res.status(409).json({
+        error: 'Este mes está cerrado. Reabra el periodo antes de modificar conteos o ajustes.',
+      });
+      return;
+    }
+
+    const cleanEntries: InventoryEntryItem[] = [];
+    for (const raw of rawEntries) {
+      if (!raw || typeof raw !== 'object') continue;
+      const e = raw as Record<string, unknown>;
+      const codigo = typeof e.codigo === 'string' ? e.codigo.trim().slice(0, 40) : '';
+      const nombre = typeof e.nombre === 'string' ? e.nombre.trim().slice(0, 120) : '';
+      const totalQq = Number(e.totalQq);
+      const totalLb = Number(e.totalLb);
+      const totalKg = Number(e.totalKg);
+      if (!codigo || !nombre || !Number.isFinite(totalQq) || !Number.isFinite(totalLb) || !Number.isFinite(totalKg)) {
+        continue;
+      }
+      const clean: InventoryEntryItem = {
+        id: typeof e.id === 'string' && e.id.trim() ? e.id.trim().slice(0, 64) : `ENT-${Date.now()}`,
+        codigo,
+        nombre,
+        tipo: e.tipo === 'adjustment' || e.tipo === 'excel' ? e.tipo : 'count',
+        modo: e.modo === 'bags' || e.modo === 'pallets' ? e.modo : 'direct',
+        signo: e.signo === -1 ? -1 : 1,
+        cantidad: Number.isFinite(Number(e.cantidad)) ? Number(e.cantidad) : 0,
+        unidad: e.unidad === 'lb' || e.unidad === 'qq' ? e.unidad : 'kg',
+        totalKg,
+        totalLb,
+        totalQq,
+        resumenOriginal: typeof e.resumenOriginal === 'string' ? e.resumenOriginal.slice(0, 120) : '',
+        createdAt: typeof e.createdAt === 'string' && e.createdAt.trim() ? e.createdAt : new Date().toISOString(),
+      };
+      if (Number.isFinite(Number(e.tarimas))) clean.tarimas = Number(e.tarimas);
+      if (Number.isFinite(Number(e.bolsas))) clean.bolsas = Number(e.bolsas);
+      const entryClient = normalizeClient(e.cliente);
+      if (entryClient) clean.cliente = entryClient;
+      if (typeof e.motivo === 'string' && e.motivo.trim()) clean.motivo = e.motivo.trim().slice(0, 240);
+      cleanEntries.push(clean);
+    }
+
+    const cleanTheoreticals: Record<string, number> = {};
+    if (body.theoreticals && typeof body.theoreticals === 'object') {
+      for (const [k, v] of Object.entries(body.theoreticals as Record<string, unknown>)) {
+        const num = Number(v);
+        if (k.trim() && Number.isFinite(num) && num >= 0) {
+          cleanTheoreticals[k.trim().toUpperCase().slice(0, 60)] = num;
+        }
+      }
+    }
+
+    const nextPeriod: InventoryPeriodItem = {
+      month,
+      status,
+      entries: cleanEntries,
+      theoreticals: cleanTheoreticals,
+      updatedAt: new Date().toISOString(),
+    };
+    if (typeof body.closedAt === 'string' && body.closedAt.trim()) {
+      nextPeriod.closedAt = body.closedAt.slice(0, 40);
+    }
+    if (typeof body.reopenedAt === 'string' && body.reopenedAt.trim()) {
+      nextPeriod.reopenedAt = body.reopenedAt.slice(0, 40);
+    }
+
+    map[month] = nextPeriod;
+    writePeriodsMap(map);
+    res.json({ period: nextPeriod });
   });
 
   app.delete('/api/records', requireAdmin, (_req: Request, res: Response) => {
