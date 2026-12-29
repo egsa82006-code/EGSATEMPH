@@ -1159,6 +1159,12 @@ export default function App() {
                 initialVessel={reportSeed.vessel}
                 initialDateFrom={reportSeed.dateFrom}
                 initialDateTo={reportSeed.dateTo}
+                inventoryMonth={inventoryMonth}
+                onChangeInventoryMonth={setInventoryMonth}
+                materials={materials}
+                inventoryPeriod={inventoryPeriod}
+                previousInventoryPeriod={previousInventoryPeriod}
+                inventoryLoading={loadingInventory}
               />
             )}
             {adminTab === 'workspace' && (

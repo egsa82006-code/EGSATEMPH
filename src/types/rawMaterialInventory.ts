@@ -142,14 +142,14 @@ export function round2(n: number): number {
 }
 
 export function formatQq(value: number): string {
-  return value.toLocaleString('es-ES', {
+  return value.toLocaleString('en-US', {
     minimumFractionDigits: 2,
     maximumFractionDigits: 2,
   });
 }
 
 export function formatNumber(value: number, decimals = 2): string {
-  return value.toLocaleString('es-ES', {
+  return value.toLocaleString('en-US', {
     minimumFractionDigits: decimals,
     maximumFractionDigits: decimals,
   });
@@ -158,6 +158,17 @@ export function formatNumber(value: number, decimals = 2): string {
 export function formatSignedQq(value: number): string {
   const prefix = value > 0.00005 ? '+' : '';
   return `${prefix}${formatQq(value)} qq`;
+}
+
+export function formatEntryOriginal(entry: InventoryEntry): string {
+  return computeEntryMeasurement({
+    modo: entry.modo,
+    cantidad: entry.cantidad,
+    bolsas: entry.bolsas,
+    tarimas: entry.tarimas,
+    unidad: entry.unidad,
+    signo: entry.signo,
+  }).resumenOriginal;
 }
 
 export function convertWeight(

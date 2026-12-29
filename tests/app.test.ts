@@ -28,12 +28,18 @@ import {
   buildConsolidatedRows,
   computeEntryMeasurement,
   createEmptyPeriod,
+  formatEntryOriginal,
   formatInventoryClientLabel,
+  formatQq,
   normalizeInventoryClient,
   sortConsolidatedRows,
   type InventoryPeriod,
   type RawMaterial,
 } from '../src/types/rawMaterialInventory.ts';
+import {
+  buildInventoryPdfDoc,
+  filterAndSortInventoryRows,
+} from '../src/utils/inventoryExport.ts';
 import * as XLSX from 'xlsx';
 import {
   buildSheetRecords,
@@ -1128,5 +1134,72 @@ test('Excel import helper: preserves all 10 rows when file starts at E7:F16 with
   const builtWithHeader = buildSheetRecords(headerSheet, true);
   assert.equal(builtWithHeader.rows.length, 1);
   assert.equal(builtWithHeader.rows[0].Codigo, 63);
+});
+
+test('Inventory formatting & customizable PDF: uses dot decimals, comma thousands, and builds filtered PDFs', () => {
+  assert.equal(formatQq(100.5), '100.50');
+  assert.equal(formatQq(1500.5), '1,500.50');
+
+  const legacyEntry = {
+    id: 'ADJ-LEGACY',
+    codigo: '18173',
+    nombre: 'ENROFLOXACINA 98%',
+    cliente: 'FABRICA' as const,
+    tipo: 'adjustment' as const,
+    modo: 'direct' as const,
+    signo: -1 as const,
+    cantidad: 90.45,
+    unidad: 'lb' as const,
+    totalKg: -41.0278,
+    totalLb: -90.45,
+    totalQq: -0.9045,
+    resumenOriginal: '-90,45 lb',
+    motivo: 'Corrección de conteo',
+    createdAt: '2026-12-29T20:01:00.000Z',
+  };
+  assert.equal(formatEntryOriginal(legacyEntry), '-90.45 lb');
+
+  const mats: RawMaterial[] = [
+    {
+      id: 'FABRICA-18173',
+      codigo: '18173',
+      nombre: 'ENROFLOXACINA 98%',
+      cliente: 'FABRICA',
+      unidadBase: 'lb',
+      updatedAt: '2026-12-01T00:00:00.000Z',
+    },
+    {
+      id: 'IDC-6',
+      codigo: '6',
+      nombre: 'MAIZ IDC',
+      cliente: 'IDC',
+      unidadBase: 'kg',
+      updatedAt: '2026-12-01T00:00:00.000Z',
+    },
+  ];
+  const period: InventoryPeriod = {
+    ...createEmptyPeriod('2026-12'),
+    entries: [legacyEntry],
+  };
+
+  const rows = buildConsolidatedRows(mats, period, null, 'FABRICA');
+  const filtered = filterAndSortInventoryRows(rows, { tableFilter: 'with_adjustments', sortBy: 'name_asc' });
+  assert.equal(filtered.length, 1);
+
+  const doc = buildInventoryPdfDoc(period, filtered, {
+    scope: 'FABRICA',
+    includeKpis: true,
+    includeTable: true,
+    includeClientColumn: true,
+    includeTheoreticalColumns: false,
+    includePrevMonthColumns: false,
+    includeAdjustments: true,
+    includeEntriesDetail: true,
+    includeSignatures: true,
+    reportTitle: 'Cierre de Prueba Fábrica',
+    authorName: 'Auditoría',
+  });
+  const pdfBytes = doc.output('arraybuffer');
+  assert.ok(pdfBytes.byteLength > 1000);
 });
 

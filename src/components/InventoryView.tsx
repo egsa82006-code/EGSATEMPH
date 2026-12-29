@@ -30,6 +30,7 @@ import {
   buildConsolidatedRows,
   buildInventoryKey,
   computeEntryMeasurement,
+  formatEntryOriginal,
   formatInventoryClientLabel,
   formatMonthLabel,
   formatNumber,
@@ -1265,7 +1266,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
                                           : 'Conteo'}
                                       </span>
                                       <span className="font-mono text-[#0F172A] dark:text-[#E2E8F0]">
-                                        {entry.resumenOriginal}
+                                        {formatEntryOriginal(entry)}
                                       </span>
                                       <span className="font-mono text-[11px] text-[#64748B] dark:text-[#94A3B8]">
                                         ({formatNumber(entry.totalKg)} kg · {formatNumber(entry.totalLb)} lb)

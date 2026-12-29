@@ -3,9 +3,11 @@ import {
   Calendar,
   FileDown,
   Filter,
+  Package,
   Printer,
   RotateCcw,
   Ship,
+  Thermometer,
 } from 'lucide-react';
 import {
   AssignedLocation,
@@ -26,12 +28,20 @@ import {
   getPresetDateRange,
 } from '../utils/reportPdf';
 import { isEmbeddedIframe } from '../utils/backup';
+import { InventoryPeriod, RawMaterial } from '../types/rawMaterialInventory';
+import { InventoryReportBuilder } from './InventoryReportBuilder';
 
 interface ReportBuilderViewProps {
   records: InspectionRecord[];
   initialVessel?: string;
   initialDateFrom?: string;
   initialDateTo?: string;
+  inventoryMonth?: string;
+  onChangeInventoryMonth?: (nextMonth: string) => void;
+  materials?: RawMaterial[];
+  inventoryPeriod?: InventoryPeriod;
+  previousInventoryPeriod?: InventoryPeriod | null;
+  inventoryLoading?: boolean;
 }
 
 const PRESET_OPTIONS: Array<{ id: ReportTimePreset; label: string }> = [
@@ -51,7 +61,15 @@ export const ReportBuilderView: React.FC<ReportBuilderViewProps> = ({
   initialVessel = 'Todos',
   initialDateFrom = '',
   initialDateTo = '',
+  inventoryMonth,
+  onChangeInventoryMonth,
+  materials,
+  inventoryPeriod,
+  previousInventoryPeriod = null,
+  inventoryLoading = false,
 }) => {
+  const hasInventoryOption = Boolean(inventoryPeriod && materials && inventoryMonth && onChangeInventoryMonth);
+  const [reportType, setReportType] = useState<'temperatures' | 'inventory'>('temperatures');
   const defaultRange = useMemo(() => {
     if (initialDateFrom || initialDateTo) {
       return { preset: 'custom' as ReportTimePreset, dateFrom: initialDateFrom, dateTo: initialDateTo };
@@ -218,32 +236,84 @@ export const ReportBuilderView: React.FC<ReportBuilderViewProps> = ({
             Generador de Reportes PDF e Impresión
           </h1>
           <p className="mt-1 text-sm text-[#64748B] dark:text-[#94A3B8]">
-            Seleccione el periodo exacto, filtre por embarcación, silo o estado y genere un reporte sólido con dashboard integrado.
+            {reportType === 'inventory'
+              ? 'Elige el mes, cliente u origen, orden y qué bloques o columnas incluir en el reporte de cierre de materias primas.'
+              : 'Seleccione el periodo exacto, filtre por embarcación, silo o estado y genere un reporte sólido con dashboard integrado.'}
           </p>
+          {hasInventoryOption && (
+            <div
+              role="tablist"
+              aria-label="Tipo de reporte"
+              className="mt-3 inline-flex rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] p-1 dark:border-[#1F2937] dark:bg-[#0B1120]"
+            >
+              <button
+                type="button"
+                role="tab"
+                aria-selected={reportType === 'temperatures'}
+                onClick={() => setReportType('temperatures')}
+                className={`inline-flex items-center gap-2 rounded-lg px-3.5 py-2 text-xs font-semibold transition-colors ${
+                  reportType === 'temperatures'
+                    ? 'bg-[#0F172A] text-[#F8FAFC] shadow-xs dark:bg-[#F1F5F9] dark:text-[#0B1120]'
+                    : 'text-[#64748B] hover:text-[#0F172A] dark:text-[#94A3B8] dark:hover:text-[#F1F5F9]'
+                }`}
+              >
+                <Thermometer className="h-3.5 w-3.5" />
+                <span>Temperaturas y Humedad</span>
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={reportType === 'inventory'}
+                onClick={() => setReportType('inventory')}
+                className={`inline-flex items-center gap-2 rounded-lg px-3.5 py-2 text-xs font-semibold transition-colors ${
+                  reportType === 'inventory'
+                    ? 'bg-[#0F172A] text-[#F8FAFC] shadow-xs dark:bg-[#F1F5F9] dark:text-[#0B1120]'
+                    : 'text-[#64748B] hover:text-[#0F172A] dark:text-[#94A3B8] dark:hover:text-[#F1F5F9]'
+                }`}
+              >
+                <Package className="h-3.5 w-3.5" />
+                <span>Inventario de Materias Primas</span>
+              </button>
+            </div>
+          )}
         </div>
 
-        <div className="flex flex-wrap items-center gap-2.5">
-          <button
-            type="button"
-            onClick={handleDownloadPdf}
-            disabled={downloading || filteredRecords.length === 0}
-            className="inline-flex items-center gap-2 rounded-xl bg-[#0F172A] px-4 py-2.5 text-sm font-medium text-[#F8FAFC] transition-colors hover:bg-[#1E293B] disabled:opacity-40 dark:bg-[#F1F5F9] dark:text-[#0B1120] dark:hover:bg-[#E2E8F0]"
-          >
-            <FileDown className="h-4 w-4" />
-            <span>{downloading ? 'Generando PDF...' : 'Descargar PDF'}</span>
-          </button>
+        {reportType === 'temperatures' && (
+          <div className="flex flex-wrap items-center gap-2.5">
+            <button
+              type="button"
+              onClick={handleDownloadPdf}
+              disabled={downloading || filteredRecords.length === 0}
+              className="inline-flex items-center gap-2 rounded-xl bg-[#0F172A] px-4 py-2.5 text-sm font-medium text-[#F8FAFC] transition-colors hover:bg-[#1E293B] disabled:opacity-40 dark:bg-[#F1F5F9] dark:text-[#0B1120] dark:hover:bg-[#E2E8F0]"
+            >
+              <FileDown className="h-4 w-4" />
+              <span>{downloading ? 'Generando PDF...' : 'Descargar PDF'}</span>
+            </button>
 
-          <button
-            type="button"
-            onClick={handlePrint}
-            disabled={filteredRecords.length === 0}
-            className="inline-flex items-center gap-2 rounded-xl border border-[#E2E8F0] bg-white px-4 py-2.5 text-sm font-medium text-[#0F172A] transition-colors hover:bg-[#F8FAFC] disabled:opacity-40 dark:border-[#1F2937] dark:bg-[#111827] dark:text-[#F1F5F9] dark:hover:bg-[#1E293B]"
-          >
-            <Printer className="h-4 w-4" />
-            <span>Imprimir Reporte</span>
-          </button>
-        </div>
+            <button
+              type="button"
+              onClick={handlePrint}
+              disabled={filteredRecords.length === 0}
+              className="inline-flex items-center gap-2 rounded-xl border border-[#E2E8F0] bg-white px-4 py-2.5 text-sm font-medium text-[#0F172A] transition-colors hover:bg-[#F8FAFC] disabled:opacity-40 dark:border-[#1F2937] dark:bg-[#111827] dark:text-[#F1F5F9] dark:hover:bg-[#1E293B]"
+            >
+              <Printer className="h-4 w-4" />
+              <span>Imprimir Reporte</span>
+            </button>
+          </div>
+        )}
       </div>
+
+      {reportType === 'inventory' && hasInventoryOption ? (
+        <InventoryReportBuilder
+          month={inventoryMonth!}
+          onChangeMonth={onChangeInventoryMonth!}
+          materials={materials!}
+          period={inventoryPeriod!}
+          previousPeriod={previousInventoryPeriod}
+          loading={inventoryLoading}
+        />
+      ) : (
+        <>
 
       {pdfHint && (
         <div
@@ -1022,6 +1092,8 @@ export const ReportBuilderView: React.FC<ReportBuilderViewProps> = ({
           </div>
         )}
       </article>
+        </>
+      )}
     </div>
   );
 };
