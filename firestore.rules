@@ -161,7 +161,7 @@ service cloud.firestore {
     }
 
     match /raw_materials/{materialId} {
-      allow get, list: if isAdmin();
+      allow get, list: if isVerifiedEmail();
       allow create, update: if isAdmin() &&
         isValidId(materialId) &&
         isValidRawMaterial(incoming()) &&
@@ -194,6 +194,93 @@ service cloud.firestore {
         incoming().month == monthId &&
         incoming().updatedAt == request.time;
       allow delete: if isAdmin() && isValidPeriodId(monthId);
+    }
+
+    function isValidWeeklyEntry(data) {
+      return data.keys().hasAll([
+          'id', 'weekKey', 'codigo', 'nombre', 'pendienteCatalogo',
+          'modo', 'cantidad', 'unidad', 'totalKg', 'totalLb', 'totalQq',
+          'resumenOriginal', 'creadoPorRol', 'ownerId', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'weekKey', 'codigo', 'nombre', 'cliente', 'pendienteCatalogo',
+          'modo', 'tarimas', 'bolsas', 'cantidad', 'unidad', 'totalKg', 'totalLb',
+          'totalQq', 'resumenOriginal', 'motivo', 'creadoPorRol', 'ownerId',
+          'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.id) &&
+        data.id.size() <= 64 &&
+        data.weekKey is string && data.weekKey.size() == 8 && data.weekKey.matches('^\\d{4}-W\\d{2}$') &&
+        data.codigo is string && data.codigo.size() >= 1 && data.codigo.size() <= 40 &&
+        data.nombre is string && data.nombre.size() >= 1 && data.nombre.size() <= 120 &&
+        (!('cliente' in data) || (data.cliente is string && data.cliente in ['IDC', 'KIKIRIKI', 'FABRICA'])) &&
+        data.pendienteCatalogo is bool &&
+        data.modo is string && data.modo in ['direct', 'bags', 'pallets'] &&
+        (!('tarimas' in data) || ((data.tarimas is int || data.tarimas is float) && data.tarimas > 0)) &&
+        (!('bolsas' in data) || ((data.bolsas is int || data.bolsas is float) && data.bolsas > 0)) &&
+        (data.cantidad is int || data.cantidad is float) && data.cantidad > 0 &&
+        data.unidad is string && data.unidad in ['lb', 'kg', 'qq'] &&
+        (data.totalKg is int || data.totalKg is float) &&
+        (data.totalLb is int || data.totalLb is float) &&
+        (data.totalQq is int || data.totalQq is float) &&
+        data.resumenOriginal is string && data.resumenOriginal.size() <= 120 &&
+        (!('motivo' in data) || (data.motivo is string && data.motivo.size() <= 240)) &&
+        data.creadoPorRol is string && data.creadoPorRol in ['operator', 'admin'] &&
+        data.ownerId is string && data.ownerId.size() >= 1 && data.ownerId.size() <= 128 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    match /weekly_inventory/{entryId} {
+      allow get: if isVerifiedEmail() && isValidId(entryId) && (
+        existing().ownerId == request.auth.uid || isAdmin()
+      );
+      allow list: if isVerifiedEmail() && (
+        resource.data.ownerId == request.auth.uid || isAdmin()
+      );
+      allow create: if isVerifiedEmail() &&
+        isValidId(entryId) &&
+        isValidWeeklyEntry(incoming()) &&
+        incoming().id == entryId &&
+        incoming().ownerId == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        (isAdmin() || incoming().creadoPorRol == 'operator');
+      allow update: if isAdmin() &&
+        isValidId(entryId) &&
+        isValidWeeklyEntry(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().ownerId == existing().ownerId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time;
+      allow delete: if isValidId(entryId) && (
+        isAdmin() || (isVerifiedEmail() && existing().ownerId == request.auth.uid)
+      );
+    }
+
+    function isValidInventoryCut(data) {
+      return data.keys().hasAll(['id', 'titulo', 'fecha', 'scope', 'rows', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['id', 'titulo', 'fecha', 'scope', 'origen', 'nota', 'rows', 'createdAt', 'updatedAt']) &&
+        isValidId(data.id) &&
+        data.id.size() <= 64 &&
+        data.titulo is string && data.titulo.size() >= 1 && data.titulo.size() <= 120 &&
+        data.fecha is string && data.fecha.size() == 10 && data.fecha.matches('^\\d{4}-\\d{2}-\\d{2}$') &&
+        data.scope is string && data.scope in ['ALL', 'IDC', 'KIKIRIKI', 'FABRICA'] &&
+        (!('origen' in data) || (data.origen is string && data.origen in ['manual', 'mensual', 'semanal'])) &&
+        (!('nota' in data) || (data.nota is string && data.nota.size() <= 240)) &&
+        data.rows is list && data.rows.size() <= 500 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    match /inventory_cuts/{cutId} {
+      allow get, list: if isAdmin();
+      allow create, update: if isAdmin() &&
+        isValidId(cutId) &&
+        isValidInventoryCut(incoming()) &&
+        incoming().id == cutId &&
+        incoming().updatedAt == request.time;
+      allow delete: if isAdmin() && isValidId(cutId);
     }
 
     match /admins/{adminUid} {

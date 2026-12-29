@@ -142,6 +142,41 @@ interface InventoryPeriodItem {
   updatedAt: string;
 }
 
+interface WeeklyInventoryItem {
+  id: string;
+  weekKey: string;
+  codigo: string;
+  nombre: string;
+  cliente?: InventoryClient;
+  pendienteCatalogo: boolean;
+  modo: 'direct' | 'bags' | 'pallets';
+  tarimas?: number;
+  bolsas?: number;
+  cantidad: number;
+  unidad: WeightUnit;
+  totalKg: number;
+  totalLb: number;
+  totalQq: number;
+  resumenOriginal: string;
+  motivo?: string;
+  creadoPorRol: 'operator' | 'admin';
+  ownerId?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+interface InventoryCutItem {
+  id: string;
+  titulo: string;
+  fecha: string;
+  scope: 'ALL' | InventoryClient;
+  origen?: 'manual' | 'mensual' | 'semanal';
+  nota?: string;
+  rows: Array<Record<string, unknown>>;
+  createdAt: string;
+  updatedAt: string;
+}
+
 function sanitizeMatId(rawCode: string): string {
   const cleaned = rawCode
     .trim()
@@ -393,11 +428,15 @@ function createStorageHelpers(dataDir: string) {
   const settingsFile = path.join(resolvedDataDir, 'settings.json');
   const materialsFile = path.join(resolvedDataDir, 'raw-materials.json');
   const periodsFile = path.join(resolvedDataDir, 'inventory-periods.json');
+  const weeklyFile = path.join(resolvedDataDir, 'weekly-inventory.json');
+  const cutsFile = path.join(resolvedDataDir, 'inventory-cuts.json');
   let cachedRecords: InspectionRecord[] | null = null;
   let cachedCreds: CredentialsStore | null = null;
   let cachedThresholds: AlertThresholds | null = null;
   let cachedMaterials: RawMaterialItem[] | null = null;
   let cachedPeriods: Record<string, InventoryPeriodItem> | null = null;
+  let cachedWeekly: WeeklyInventoryItem[] | null = null;
+  let cachedCuts: InventoryCutItem[] | null = null;
 
   function ensureStorage(): void {
     if (!fs.existsSync(resolvedDataDir)) {
@@ -521,6 +560,52 @@ function createStorageHelpers(dataDir: string) {
     fs.writeFileSync(periodsFile, JSON.stringify(map, null, 2), 'utf-8');
   }
 
+  function readWeeklyEntries(): WeeklyInventoryItem[] {
+    if (cachedWeekly) return cachedWeekly.slice();
+    ensureStorage();
+    if (!fs.existsSync(weeklyFile)) {
+      cachedWeekly = [];
+      return [];
+    }
+    try {
+      const parsed = JSON.parse(fs.readFileSync(weeklyFile, 'utf-8'));
+      cachedWeekly = Array.isArray(parsed) ? parsed : [];
+      return cachedWeekly.slice();
+    } catch {
+      cachedWeekly = [];
+      return [];
+    }
+  }
+
+  function writeWeeklyEntries(items: WeeklyInventoryItem[]): void {
+    ensureStorage();
+    cachedWeekly = items.slice();
+    fs.writeFileSync(weeklyFile, JSON.stringify(items, null, 2), 'utf-8');
+  }
+
+  function readCuts(): InventoryCutItem[] {
+    if (cachedCuts) return cachedCuts.slice();
+    ensureStorage();
+    if (!fs.existsSync(cutsFile)) {
+      cachedCuts = [];
+      return [];
+    }
+    try {
+      const parsed = JSON.parse(fs.readFileSync(cutsFile, 'utf-8'));
+      cachedCuts = Array.isArray(parsed) ? parsed : [];
+      return cachedCuts.slice();
+    } catch {
+      cachedCuts = [];
+      return [];
+    }
+  }
+
+  function writeCuts(items: InventoryCutItem[]): void {
+    ensureStorage();
+    cachedCuts = items.slice();
+    fs.writeFileSync(cutsFile, JSON.stringify(items, null, 2), 'utf-8');
+  }
+
   return {
     readRecords,
     writeRecords,
@@ -532,6 +617,10 @@ function createStorageHelpers(dataDir: string) {
     writeMaterials,
     readPeriodsMap,
     writePeriodsMap,
+    readWeeklyEntries,
+    writeWeeklyEntries,
+    readCuts,
+    writeCuts,
   };
 }
 
@@ -644,6 +733,10 @@ export async function createApp(options?: { dataDir?: string; attachFrontend?: b
     writeMaterials,
     readPeriodsMap,
     writePeriodsMap,
+    readWeeklyEntries,
+    writeWeeklyEntries,
+    readCuts,
+    writeCuts,
   } = createStorageHelpers(dataDir);
 
   const loginFailures = new Map<string, { count: number; resetAt: number }>();
@@ -1175,8 +1268,8 @@ export async function createApp(options?: { dataDir?: string; attachFrontend?: b
     });
   });
 
-  // ---- Admin-Only Raw Material Inventory Module ----
-  app.get('/api/inventory/materials', requireAdmin, (_req: Request, res: Response) => {
+  // ---- Raw Material Catalog (read-only for operators picking weekly inventory; writes admin-only) ----
+  app.get('/api/inventory/materials', requireAuth, (_req: Request, res: Response) => {
     const materials = readMaterials().sort((a, b) =>
       a.codigo.localeCompare(b.codigo, 'es', { numeric: true })
     );
@@ -1364,6 +1457,182 @@ export async function createApp(options?: { dataDir?: string; attachFrontend?: b
     map[month] = nextPeriod;
     writePeriodsMap(map);
     res.json({ period: nextPeriod });
+  });
+
+  // ---- Weekly Inventory (Operativo + Admin) ----
+  app.get('/api/inventory/weekly', requireAuth, (req: Request, res: Response) => {
+    const session = authSessionByReq.get(req);
+    const weekFilter = typeof req.query.week === 'string' ? req.query.week.trim() : '';
+    let entries = readWeeklyEntries().sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+    if (weekFilter) entries = entries.filter((e) => e.weekKey === weekFilter);
+    if (session?.role === 'operator') {
+      entries = entries.filter((e) => e.creadoPorRol === 'operator');
+    }
+    res.json({ entries });
+  });
+
+  app.post('/api/inventory/weekly', requireAuth, (req: Request, res: Response) => {
+    const session = authSessionByReq.get(req);
+    const e = (req.body ?? {}) as Record<string, unknown>;
+    const weekKey = typeof e.weekKey === 'string' ? e.weekKey.trim() : '';
+    const nombre = typeof e.nombre === 'string' ? e.nombre.trim().slice(0, 120) : '';
+    const codigo = (typeof e.codigo === 'string' && e.codigo.trim() ? e.codigo.trim() : 'SIN-CODIGO').slice(0, 40);
+    const cantidad = Number(e.cantidad);
+    const totalKg = Number(e.totalKg);
+    const totalLb = Number(e.totalLb);
+    const totalQq = Number(e.totalQq);
+    if (!/^\d{4}-W\d{2}$/.test(weekKey) || !nombre || !Number.isFinite(cantidad) || cantidad <= 0) {
+      res.status(400).json({ error: 'Datos de conteo semanal inválidos.' });
+      return;
+    }
+    if (!Number.isFinite(totalKg) || !Number.isFinite(totalLb) || !Number.isFinite(totalQq)) {
+      res.status(400).json({ error: 'Totales numéricos inválidos.' });
+      return;
+    }
+
+    const nowIso = new Date().toISOString();
+    const id =
+      typeof e.id === 'string' && /^[a-zA-Z0-9_-]{3,64}$/.test(e.id.trim())
+        ? e.id.trim()
+        : `WKL-${Date.now().toString(36).toUpperCase()}-${Math.random().toString(36).slice(2, 5).toUpperCase()}`;
+
+    const item: WeeklyInventoryItem = {
+      id,
+      weekKey,
+      codigo,
+      nombre,
+      pendienteCatalogo: Boolean(e.pendienteCatalogo),
+      modo: e.modo === 'bags' || e.modo === 'pallets' ? e.modo : 'direct',
+      cantidad,
+      unidad: e.unidad === 'lb' || e.unidad === 'qq' ? e.unidad : 'kg',
+      totalKg,
+      totalLb,
+      totalQq,
+      resumenOriginal: typeof e.resumenOriginal === 'string' ? e.resumenOriginal.slice(0, 120) : '',
+      creadoPorRol: session?.role === 'admin' ? 'admin' : 'operator',
+      ownerId: session?.role === 'admin' ? 'local-admin' : 'local-operator',
+      createdAt: nowIso,
+      updatedAt: nowIso,
+    };
+    const cliente = normalizeClient(e.cliente);
+    if (cliente) item.cliente = cliente;
+    if (Number.isFinite(Number(e.tarimas)) && Number(e.tarimas) > 0) item.tarimas = Number(e.tarimas);
+    if (Number.isFinite(Number(e.bolsas)) && Number(e.bolsas) > 0) item.bolsas = Number(e.bolsas);
+    if (typeof e.motivo === 'string' && e.motivo.trim()) item.motivo = e.motivo.trim().slice(0, 240);
+
+    const list = readWeeklyEntries();
+    list.unshift(item);
+    writeWeeklyEntries(list.slice(0, 1000));
+    res.status(201).json({ entry: item });
+  });
+
+  app.put('/api/inventory/weekly/:id', requireAdmin, (req: Request, res: Response) => {
+    const { id } = req.params;
+    const patch = (req.body ?? {}) as Record<string, unknown>;
+    const list = readWeeklyEntries();
+    const idx = list.findIndex((item) => item.id === id);
+    if (idx === -1) {
+      res.status(404).json({ error: 'Conteo semanal no encontrado.' });
+      return;
+    }
+    const existing = list[idx];
+    const next: WeeklyInventoryItem = {
+      ...existing,
+      codigo:
+        typeof patch.codigo === 'string' && patch.codigo.trim()
+          ? patch.codigo.trim().slice(0, 40)
+          : existing.codigo,
+      nombre:
+        typeof patch.nombre === 'string' && patch.nombre.trim()
+          ? patch.nombre.trim().slice(0, 120)
+          : existing.nombre,
+      pendienteCatalogo:
+        typeof patch.pendienteCatalogo === 'boolean'
+          ? patch.pendienteCatalogo
+          : existing.pendienteCatalogo,
+      updatedAt: new Date().toISOString(),
+    };
+    const cliente = normalizeClient(patch.cliente);
+    if (cliente) next.cliente = cliente;
+    list[idx] = next;
+    writeWeeklyEntries(list);
+    res.json({ entry: next });
+  });
+
+  app.delete('/api/inventory/weekly/:id', requireAuth, (req: Request, res: Response) => {
+    const session = authSessionByReq.get(req);
+    const { id } = req.params;
+    const list = readWeeklyEntries();
+    const target = list.find((item) => item.id === id);
+    if (!target) {
+      res.status(404).json({ error: 'Conteo semanal no encontrado.' });
+      return;
+    }
+    if (session?.role !== 'admin' && target.creadoPorRol !== 'operator') {
+      res.status(403).json({ error: 'Solo el administrador puede eliminar este registro.' });
+      return;
+    }
+    writeWeeklyEntries(list.filter((item) => item.id !== id));
+    res.json({ deletedId: id });
+  });
+
+  // ---- Cortes Físico vs Teórico (Admin Only) ----
+  app.get('/api/inventory/cuts', requireAdmin, (_req: Request, res: Response) => {
+    const cuts = readCuts().sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+    res.json({ cuts });
+  });
+
+  app.put('/api/inventory/cuts/:id', requireAdmin, (req: Request, res: Response) => {
+    const { id } = req.params;
+    if (!/^[a-zA-Z0-9_-]{3,64}$/.test(id)) {
+      res.status(400).json({ error: 'Identificador de corte inválido.' });
+      return;
+    }
+    const body = (req.body ?? {}) as Record<string, unknown>;
+    const titulo = typeof body.titulo === 'string' ? body.titulo.trim().slice(0, 120) : '';
+    const fecha = typeof body.fecha === 'string' ? body.fecha.trim() : '';
+    if (!titulo || !/^\d{4}-\d{2}-\d{2}$/.test(fecha)) {
+      res.status(400).json({ error: 'Título y fecha (YYYY-MM-DD) son obligatorios.' });
+      return;
+    }
+    const rawScope = String(body.scope || 'ALL');
+    const scope: 'ALL' | InventoryClient =
+      rawScope === 'IDC' || rawScope === 'KIKIRIKI' || rawScope === 'FABRICA'
+        ? rawScope
+        : 'ALL';
+    const origen = body.origen === 'mensual' || body.origen === 'semanal' ? body.origen : 'manual';
+    const rows = Array.isArray(body.rows) ? body.rows.slice(0, 500) : [];
+    const nowIso = new Date().toISOString();
+
+    const list = readCuts();
+    const existingIdx = list.findIndex((c) => c.id === id);
+    const saved: InventoryCutItem = {
+      id,
+      titulo,
+      fecha,
+      scope,
+      origen,
+      ...(typeof body.nota === 'string' && body.nota.trim() ? { nota: body.nota.trim().slice(0, 240) } : {}),
+      rows: rows as Array<Record<string, unknown>>,
+      createdAt: existingIdx >= 0 ? list[existingIdx].createdAt : nowIso,
+      updatedAt: nowIso,
+    };
+    if (existingIdx >= 0) list[existingIdx] = saved;
+    else list.unshift(saved);
+    writeCuts(list.slice(0, 100));
+    res.json({ cut: saved });
+  });
+
+  app.delete('/api/inventory/cuts/:id', requireAdmin, (req: Request, res: Response) => {
+    const { id } = req.params;
+    const list = readCuts();
+    const next = list.filter((c) => c.id !== id);
+    if (next.length === list.length) {
+      res.status(404).json({ error: 'Corte no encontrado.' });
+      return;
+    }
+    writeCuts(next);
+    res.json({ deletedId: id });
   });
 
   app.delete('/api/records', requireAdmin, (_req: Request, res: Response) => {

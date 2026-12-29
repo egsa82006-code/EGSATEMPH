@@ -467,3 +467,140 @@ export function createEmptyPeriod(month: string): InventoryPeriod {
     updatedAt: new Date().toISOString(),
   };
 }
+
+// ---- Weekly Inventory (Operativo + Admin) ----
+export interface WeeklyInventoryEntry {
+  id: string;
+  weekKey: string; // e.g. 2026-W53
+  codigo: string; // 'SIN-CODIGO' while pendienteCatalogo is true
+  nombre: string;
+  cliente?: InventoryClient;
+  pendienteCatalogo: boolean;
+  modo: InventoryEntryMode;
+  tarimas?: number;
+  bolsas?: number;
+  cantidad: number;
+  unidad: WeightUnit;
+  totalKg: number;
+  totalLb: number;
+  totalQq: number;
+  resumenOriginal: string;
+  motivo?: string;
+  creadoPorRol: 'operator' | 'admin';
+  ownerId?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export function getIsoWeekKey(date: Date = new Date()): string {
+  const d = new Date(Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()));
+  const dayNum = d.getUTCDay() || 7;
+  d.setUTCDate(d.getUTCDate() + 4 - dayNum);
+  const yearStart = new Date(Date.UTC(d.getUTCFullYear(), 0, 1));
+  const weekNo = Math.ceil(((d.getTime() - yearStart.getTime()) / 86400000 + 1) / 7);
+  return `${d.getUTCFullYear()}-W${String(weekNo).padStart(2, '0')}`;
+}
+
+export function formatWeekLabel(weekKey: string): string {
+  const m = /^(\d{4})-W(\d{2})$/.exec(weekKey);
+  if (!m) return weekKey;
+  const year = Number(m[1]);
+  const week = Number(m[2]);
+  const jan4 = new Date(Date.UTC(year, 0, 4));
+  const dayOfWeek = jan4.getUTCDay() || 7;
+  const monday = new Date(jan4);
+  monday.setUTCDate(jan4.getUTCDate() - dayOfWeek + 1 + (week - 1) * 7);
+  const sunday = new Date(monday);
+  sunday.setUTCDate(monday.getUTCDate() + 6);
+  const fmt = (dt: Date) =>
+    `${dt.getUTCDate()} ${MONTH_NAMES_ES[dt.getUTCMonth()]?.slice(0, 3).toLowerCase() ?? ''}`;
+  return `Semana ${week}, ${year} (${fmt(monday)} - ${fmt(sunday)})`;
+}
+
+export function getWeekDateOptions(count = 12): Array<{ key: string; label: string }> {
+  const out: Array<{ key: string; label: string }> = [];
+  const seen = new Set<string>();
+  const now = new Date();
+  for (let i = 0; i < count; i++) {
+    const dt = new Date(now);
+    dt.setDate(now.getDate() - i * 7);
+    const key = getIsoWeekKey(dt);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push({ key, label: formatWeekLabel(key) });
+  }
+  return out;
+}
+
+// ---- Cortes (Físico vs Teórico) ----
+export type CutDifferenceLocation = 'fisico' | 'teorico' | 'cuadrado';
+
+export interface InventoryCutRow {
+  id: string;
+  codigo: string;
+  nombre: string;
+  cliente?: InventoryClient;
+  fisicoCantidad: number;
+  fisicoUnidad: WeightUnit;
+  fisicoQq: number;
+  teoricoCantidad: number;
+  teoricoUnidad: WeightUnit;
+  teoricoQq: number;
+  diferenciaQq: number; // fisicoQq - teoricoQq
+  diferenciaPct: number | null;
+  ubicacionDiferencia: CutDifferenceLocation;
+  nota?: string;
+}
+
+export interface InventoryCut {
+  id: string;
+  titulo: string;
+  fecha: string; // YYYY-MM-DD
+  scope: InventoryClientFilter;
+  origen?: 'manual' | 'mensual' | 'semanal';
+  nota?: string;
+  rows: InventoryCutRow[];
+  createdAt: string;
+  updatedAt: string;
+}
+
+export function computeCutRow(input: {
+  id: string;
+  codigo: string;
+  nombre: string;
+  cliente?: InventoryClient;
+  fisicoCantidad: number;
+  fisicoUnidad: WeightUnit;
+  teoricoCantidad: number;
+  teoricoUnidad: WeightUnit;
+  nota?: string;
+}): InventoryCutRow {
+  const fisicoQq = convertWeight(input.fisicoCantidad, input.fisicoUnidad, 1).totalQq;
+  const teoricoQq = convertWeight(input.teoricoCantidad, input.teoricoUnidad, 1).totalQq;
+  const diferenciaQq = round4(fisicoQq - teoricoQq);
+  const diferenciaPct =
+    teoricoQq > 0 ? round2((diferenciaQq / teoricoQq) * 100) : null;
+  const ubicacionDiferencia: CutDifferenceLocation =
+    Math.abs(diferenciaQq) <= 0.005
+      ? 'cuadrado'
+      : diferenciaQq > 0
+      ? 'fisico'
+      : 'teorico';
+  return {
+    id: input.id,
+    codigo: input.codigo,
+    nombre: input.nombre,
+    ...(input.cliente ? { cliente: input.cliente } : {}),
+    fisicoCantidad: input.fisicoCantidad,
+    fisicoUnidad: input.fisicoUnidad,
+    fisicoQq,
+    teoricoCantidad: input.teoricoCantidad,
+    teoricoUnidad: input.teoricoUnidad,
+    teoricoQq,
+    diferenciaQq,
+    diferenciaPct,
+    ubicacionDiferencia,
+    ...(input.nota?.trim() ? { nota: input.nota.trim().slice(0, 200) } : {}),
+  };
+}
+

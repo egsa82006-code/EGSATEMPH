@@ -26,11 +26,13 @@ import {
 } from '../src/utils/backup.ts';
 import {
   buildConsolidatedRows,
+  computeCutRow,
   computeEntryMeasurement,
   createEmptyPeriod,
   formatEntryOriginal,
   formatInventoryClientLabel,
   formatQq,
+  getIsoWeekKey,
   normalizeInventoryClient,
   sortConsolidatedRows,
   type InventoryPeriod,
@@ -853,13 +855,18 @@ test('Inventory API: enforces admin-only RBAC, imports catalog, compares prior m
   });
   const { token: adminToken } = await adminLogin.json();
 
-  // Operator strictly blocked (403) from all raw-material inventory endpoints
+  // Operator can READ raw-material catalog (200) for weekly inventory,
+  // but remains strictly blocked (403) from mutations, monthly periods, and cuts
   assert.equal(
     (await fetch(`${baseUrl}/api/inventory/materials`, { headers: { Authorization: `Bearer ${opToken}` } })).status,
-    403
+    200
   );
   assert.equal(
     (await fetch(`${baseUrl}/api/inventory/periods/2026-12`, { headers: { Authorization: `Bearer ${opToken}` } })).status,
+    403
+  );
+  assert.equal(
+    (await fetch(`${baseUrl}/api/inventory/cuts`, { headers: { Authorization: `Bearer ${opToken}` } })).status,
     403
   );
   assert.equal(
@@ -1202,4 +1209,152 @@ test('Inventory formatting & customizable PDF: uses dot decimals, comma thousand
   const pdfBytes = doc.output('arraybuffer');
   assert.ok(pdfBytes.byteLength > 1000);
 });
+
+test('Weekly inventory & Cuts: computes difference location, flags unregistered operator materials, and enforces RBAC', async () => {
+  assert.match(getIsoWeekKey(new Date('2026-12-29T12:00:00Z')), /^\d{4}-W\d{2}$/);
+
+  const sobrante = computeCutRow({
+    id: 'R1',
+    codigo: '10',
+    nombre: 'Maíz',
+    fisicoCantidad: 120,
+    fisicoUnidad: 'qq',
+    teoricoCantidad: 100,
+    teoricoUnidad: 'qq',
+  });
+  assert.equal(sobrante.diferenciaQq, 20);
+  assert.equal(sobrante.ubicacionDiferencia, 'fisico');
+
+  const faltante = computeCutRow({
+    id: 'R2',
+    codigo: '11',
+    nombre: 'Soya',
+    fisicoCantidad: 1000,
+    fisicoUnidad: 'lb',
+    teoricoCantidad: 12,
+    teoricoUnidad: 'qq',
+  });
+  assert.equal(faltante.diferenciaQq, -2);
+  assert.equal(faltante.ubicacionDiferencia, 'teorico');
+
+  const cuadrado = computeCutRow({
+    id: 'R3',
+    codigo: '12',
+    nombre: 'Sal',
+    fisicoCantidad: 5,
+    fisicoUnidad: 'qq',
+    teoricoCantidad: 500,
+    teoricoUnidad: 'lb',
+  });
+  assert.equal(cuadrado.diferenciaQq, 0);
+  assert.equal(cuadrado.ubicacionDiferencia, 'cuadrado');
+
+  const opLogin = await fetch(`${baseUrl}/api/auth/login`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ role: 'operator', password: 'op-new-password' }),
+  });
+  const { token: opToken } = await opLogin.json();
+
+  const adminLogin = await fetch(`${baseUrl}/api/auth/login`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ role: 'admin', password: 'admin-master-pass' }),
+  });
+  const { token: adminToken } = await adminLogin.json();
+
+  // Operator reports a new unregistered raw material in weekly inventory
+  const createRes = await fetch(`${baseUrl}/api/inventory/weekly`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${opToken}` },
+    body: JSON.stringify({
+      weekKey: '2026-W53',
+      codigo: 'SIN-CODIGO',
+      nombre: 'Harina Nueva Operativo',
+      pendienteCatalogo: true,
+      modo: 'bags',
+      bolsas: 10,
+      cantidad: 45,
+      unidad: 'kg',
+      totalKg: 450,
+      totalLb: 992.07,
+      totalQq: 9.9207,
+      resumenOriginal: '10 bolsas × 45 kg',
+    }),
+  });
+  assert.equal(createRes.status, 201);
+  const { entry } = await createRes.json();
+  assert.equal(entry.pendienteCatalogo, true);
+  assert.equal(entry.creadoPorRol, 'operator');
+
+  // Operator cannot assign catalog code (admin only)
+  assert.equal(
+    (
+      await fetch(`${baseUrl}/api/inventory/weekly/${entry.id}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${opToken}` },
+        body: JSON.stringify({ codigo: '999', pendienteCatalogo: false }),
+      })
+    ).status,
+    403
+  );
+
+  // Admin assigns it to catalog
+  const assignRes = await fetch(`${baseUrl}/api/inventory/weekly/${entry.id}`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminToken}` },
+    body: JSON.stringify({
+      codigo: '999',
+      nombre: 'Harina Nueva Oficial',
+      cliente: 'FABRICA',
+      pendienteCatalogo: false,
+    }),
+  });
+  assert.equal(assignRes.status, 200);
+  const assignedBody = await assignRes.json();
+  assert.equal(assignedBody.entry.pendienteCatalogo, false);
+  assert.equal(assignedBody.entry.codigo, '999');
+  assert.equal(assignedBody.entry.cliente, 'FABRICA');
+
+  // Operator blocked from creating/reading cuts
+  assert.equal(
+    (
+      await fetch(`${baseUrl}/api/inventory/cuts/CUT-TEST-1`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${opToken}` },
+        body: JSON.stringify({ titulo: 'Corte Op', fecha: '2026-12-29', scope: 'ALL', rows: [] }),
+      })
+    ).status,
+    403
+  );
+
+  // Admin saves, reads, and deletes a cut
+  const cutPut = await fetch(`${baseUrl}/api/inventory/cuts/CUT-TEST-1`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminToken}` },
+    body: JSON.stringify({
+      titulo: 'Corte Fin de Año',
+      fecha: '2026-12-29',
+      scope: 'ALL',
+      origen: 'manual',
+      rows: [sobrante, faltante, cuadrado],
+    }),
+  });
+  assert.equal(cutPut.status, 200);
+
+  const cutGet = await fetch(`${baseUrl}/api/inventory/cuts`, {
+    headers: { Authorization: `Bearer ${adminToken}` },
+  });
+  assert.equal(cutGet.status, 200);
+  const cutList = await cutGet.json();
+  assert.equal(cutList.cuts.length, 1);
+  assert.equal(cutList.cuts[0].rows.length, 3);
+
+  const cutDel = await fetch(`${baseUrl}/api/inventory/cuts/CUT-TEST-1`, {
+    method: 'DELETE',
+    headers: { Authorization: `Bearer ${adminToken}` },
+  });
+  assert.equal(cutDel.status, 200);
+});
+
 

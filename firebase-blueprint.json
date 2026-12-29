@@ -275,6 +275,51 @@
         }
       },
       "required": ["month", "status", "entries", "theoreticals", "updatedAt"]
+    },
+    "WeeklyInventoryEntry": {
+      "title": "WeeklyInventoryEntry",
+      "description": "Conteo semanal de materias primas ingresado por operadores o administradores, con marca de pendiente cuando no existe en el catálogo.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "weekKey": { "type": "string", "minLength": 8, "maxLength": 8, "pattern": "^\\d{4}-W\\d{2}$" },
+        "codigo": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "nombre": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "cliente": { "type": "string", "enum": ["IDC", "KIKIRIKI", "FABRICA"], "maxLength": 16 },
+        "pendienteCatalogo": { "type": "boolean" },
+        "modo": { "type": "string", "enum": ["direct", "bags", "pallets"], "maxLength": 16 },
+        "tarimas": { "type": "number" },
+        "bolsas": { "type": "number" },
+        "cantidad": { "type": "number" },
+        "unidad": { "type": "string", "enum": ["lb", "kg", "qq"], "maxLength": 4 },
+        "totalKg": { "type": "number" },
+        "totalLb": { "type": "number" },
+        "totalQq": { "type": "number" },
+        "resumenOriginal": { "type": "string", "maxLength": 120 },
+        "motivo": { "type": "string", "maxLength": 240 },
+        "creadoPorRol": { "type": "string", "enum": ["operator", "admin"], "maxLength": 16 },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "weekKey", "codigo", "nombre", "pendienteCatalogo", "modo", "cantidad", "unidad", "totalKg", "totalLb", "totalQq", "resumenOriginal", "creadoPorRol", "ownerId", "createdAt", "updatedAt"]
+    },
+    "InventoryCut": {
+      "title": "InventoryCut",
+      "description": "Corte de comparación entre inventario físico y teórico indicando exactamente dónde está la diferencia (solo Administrador).",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "titulo": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "fecha": { "type": "string", "minLength": 10, "maxLength": 10, "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+        "scope": { "type": "string", "enum": ["ALL", "IDC", "KIKIRIKI", "FABRICA"], "maxLength": 16 },
+        "origen": { "type": "string", "enum": ["manual", "mensual", "semanal"], "maxLength": 16 },
+        "nota": { "type": "string", "maxLength": 240 },
+        "rows": { "type": "array", "maxItems": 500 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "titulo", "fecha", "scope", "rows", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
@@ -297,6 +342,14 @@
     "/inventory_periods/{monthId}": {
       "schema": { "$ref": "#/entities/InventoryPeriod" },
       "description": "Periodos mensuales de cierre de inventario de materias primas (solo Administrador)."
+    },
+    "/weekly_inventory/{entryId}": {
+      "schema": { "$ref": "#/entities/WeeklyInventoryEntry" },
+      "description": "Registros de inventario semanal ingresados por operativos y administradores."
+    },
+    "/inventory_cuts/{cutId}": {
+      "schema": { "$ref": "#/entities/InventoryCut" },
+      "description": "Cortes de inventario físico vs teórico (solo Administrador)."
     }
   }
 }

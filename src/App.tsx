@@ -7,9 +7,11 @@ import React, { Suspense, lazy, useCallback, useEffect, useMemo, useState } from
 import { User } from 'firebase/auth';
 import {
   AlertCircle,
+  AlertTriangle,
   Calendar,
   Camera,
   CheckSquare,
+  ChevronRight,
   Database,
   FileText,
   HardDrive,
@@ -20,6 +22,8 @@ import {
   Menu,
   Moon,
   Package,
+  Pin,
+  PinOff,
   Plus,
   Settings,
   Sun,
@@ -68,6 +72,22 @@ const SettingsView = lazy(() =>
 const InventoryView = lazy(() =>
   import('./components/InventoryView').then((m) => ({ default: m.InventoryView }))
 );
+const WeeklyInventoryOperatorView = lazy(() =>
+  import('./components/WeeklyInventoryOperatorView').then((m) => ({
+    default: m.WeeklyInventoryOperatorView,
+  }))
+);
+const WeeklyInventoryAdminView = lazy(() =>
+  import('./components/WeeklyInventoryAdminView').then((m) => ({
+    default: m.WeeklyInventoryAdminView,
+  }))
+);
+const InventoryCutsView = lazy(() =>
+  import('./components/InventoryCutsView').then((m) => ({
+    default: m.InventoryCutsView,
+  }))
+);
+import type { CreateWeeklyEntryPayload } from './components/WeeklyInventoryOperatorView';
 import type { AssignmentFilterMode } from './components/AdminAssignmentView';
 import type { ParsedMaterialImportRow } from './components/InventoryCatalogImportModal';
 import type { EditRecordPatch } from './components/EditRecordModal';
@@ -103,13 +123,28 @@ import {
   saveFirestorePeriod,
 } from './services/firestoreInventory';
 import {
+  assignFirestoreWeeklyEntryToCatalog,
+  createFirestoreWeeklyEntry,
+  deleteFirestoreCut,
+  deleteFirestoreWeeklyEntry,
+  fetchFirestoreCuts,
+  fetchFirestoreWeeklyEntries,
+  saveFirestoreCut,
+} from './services/firestoreWeeklyAndCuts';
+import {
+  InventoryClient,
+  InventoryCut,
   InventoryPeriod,
   RawMaterial,
+  WeeklyInventoryEntry,
+  WeightUnit,
   createEmptyPeriod,
   getCurrentMonthKey,
 } from './types/rawMaterialInventory';
 
 type AdminTab = 'dashboard' | 'assign' | 'assignments' | 'capture' | 'inventory' | 'reports' | 'workspace' | 'settings';
+type InventorySubTab = 'mensual' | 'semanal' | 'cortes';
+type OperatorTab = 'capture' | 'weekly';
 
 export default function App() {
   const [role, setRole] = useState<UserRole | null>(null);
@@ -145,6 +180,12 @@ export default function App() {
     null
   );
   const [loadingInventory, setLoadingInventory] = useState<boolean>(false);
+  const [operatorTab, setOperatorTab] = useState<OperatorTab>('capture');
+  const [inventorySubTab, setInventorySubTab] = useState<InventorySubTab>('mensual');
+  const [weeklyEntries, setWeeklyEntries] = useState<WeeklyInventoryEntry[]>([]);
+  const [loadingWeekly, setLoadingWeekly] = useState<boolean>(false);
+  const [cuts, setCuts] = useState<InventoryCut[]>([]);
+  const [loadingCuts, setLoadingCuts] = useState<boolean>(false);
 
   const [localRecordsSnapshot, setLocalRecordsSnapshot] = useState<InspectionRecord[]>([]);
   const [importingLocal, setImportingLocal] = useState<boolean>(false);
@@ -154,6 +195,15 @@ export default function App() {
   const [operatorManagedByEnv, setOperatorManagedByEnv] = useState<boolean>(false);
   const [passwordModalOpen, setPasswordModalOpen] = useState<boolean>(false);
   const [backupModalOpen, setBackupModalOpen] = useState<boolean>(false);
+  const [railHovered, setRailHovered] = useState<boolean>(false);
+  const [railPinned, setRailPinned] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('termopuerto_sidebar_pinned') === 'true';
+    } catch {
+      return false;
+    }
+  });
+  const [invMenuOpen, setInvMenuOpen] = useState<boolean>(true);
 
   const isFirestoreActive = Boolean(firebaseUser && firebaseUser.emailVerified);
 
@@ -258,17 +308,22 @@ export default function App() {
   }, [role, authReady, isFirestoreActive, firebaseUser]);
 
   useEffect(() => {
-    if (role !== 'admin' || !authReady || (adminTab !== 'inventory' && adminTab !== 'settings')) {
-      return;
-    }
+    if (role === null || !authReady) return;
+    const needsCatalog =
+      role === 'operator' ||
+      adminTab === 'inventory' ||
+      adminTab === 'settings' ||
+      adminTab === 'reports';
+    if (!needsCatalog) return;
     let active = true;
 
-    const loadInventory = async () => {
-      if (adminTab === 'inventory') setLoadingInventory(true);
+    const loadCatalogAndPeriod = async () => {
+      const isMonthlyView = role === 'admin' && (adminTab === 'inventory' || adminTab === 'reports');
+      if (isMonthlyView) setLoadingInventory(true);
       setFirestoreError('');
       try {
         if (isFirestoreActive && firebaseUser) {
-          if (adminTab === 'settings') {
+          if (!isMonthlyView) {
             const fsMaterials = await fetchFirestoreMaterials();
             if (!active) return;
             setMaterials(fsMaterials);
@@ -283,7 +338,7 @@ export default function App() {
             setPreviousInventoryPeriod(pair.previousPeriod);
           }
         } else {
-          if (adminTab === 'settings') {
+          if (!isMonthlyView) {
             const matRes = await apiFetch('/api/inventory/materials');
             const matData = await matRes.json();
             if (!active) return;
@@ -310,21 +365,90 @@ export default function App() {
           }
         }
       } catch (err: unknown) {
-        if (active) {
+        if (active && role === 'admin') {
           setFirestoreError(
             err instanceof Error ? err.message : 'No se pudo cargar el módulo de inventario.'
           );
         }
       } finally {
-        if (active && adminTab === 'inventory') setLoadingInventory(false);
+        if (active && isMonthlyView) setLoadingInventory(false);
       }
     };
 
-    void loadInventory();
+    void loadCatalogAndPeriod();
     return () => {
       active = false;
     };
   }, [role, authReady, adminTab, inventoryMonth, isFirestoreActive, firebaseUser]);
+
+  // Load weekly inventory entries for both roles (also drives admin pending-material badge)
+  useEffect(() => {
+    if (role === null || !authReady) return;
+    let active = true;
+
+    const loadWeekly = async () => {
+      setLoadingWeekly(true);
+      try {
+        if (isFirestoreActive && firebaseUser) {
+          const list = await fetchFirestoreWeeklyEntries({
+            isAdmin: role === 'admin',
+            uid: firebaseUser.uid,
+          });
+          if (active) setWeeklyEntries(list);
+        } else {
+          const res = await apiFetch('/api/inventory/weekly');
+          const data = await res.json();
+          if (active && res.ok && Array.isArray(data?.entries)) {
+            setWeeklyEntries(data.entries as WeeklyInventoryEntry[]);
+          }
+        }
+      } catch (err: unknown) {
+        if (active && role === 'admin') {
+          console.error('Error loading weekly inventory:', err);
+        }
+      } finally {
+        if (active) setLoadingWeekly(false);
+      }
+    };
+
+    void loadWeekly();
+    return () => {
+      active = false;
+    };
+  }, [role, authReady, isFirestoreActive, firebaseUser, adminTab, operatorTab]);
+
+  // Load saved cuts (admin only, inside Inventario)
+  useEffect(() => {
+    if (role !== 'admin' || !authReady || adminTab !== 'inventory') return;
+    let active = true;
+
+    const loadCuts = async () => {
+      setLoadingCuts(true);
+      try {
+        if (isFirestoreActive && firebaseUser) {
+          const list = await fetchFirestoreCuts();
+          if (active) setCuts(list);
+        } else {
+          const res = await apiFetch('/api/inventory/cuts');
+          const data = await res.json();
+          if (active && res.ok && Array.isArray(data?.cuts)) {
+            setCuts(data.cuts as InventoryCut[]);
+          }
+        }
+      } catch (err: unknown) {
+        if (active) {
+          console.error('Error loading inventory cuts:', err);
+        }
+      } finally {
+        if (active) setLoadingCuts(false);
+      }
+    };
+
+    void loadCuts();
+    return () => {
+      active = false;
+    };
+  }, [role, authReady, adminTab, isFirestoreActive, firebaseUser]);
 
   const knownVessels = useMemo(() => {
     return Array.from(new Set(records.map((r) => r.barco).filter((v) => v && v !== 'Sin asignar')));
@@ -342,9 +466,21 @@ export default function App() {
     return { pending, returned, total: pending + returned };
   }, [records]);
 
+  const pendingUnassignedCount = useMemo(() => {
+    const unique = new Set<string>();
+    for (const e of weeklyEntries) {
+      if (e.pendienteCatalogo) {
+        unique.add(`${e.nombre.trim().toLowerCase()}|${e.cliente ?? ''}`);
+      }
+    }
+    return unique.size;
+  }, [weeklyEntries]);
+
   const handleLogin = (loggedRole: UserRole, meta: { managedByEnv: boolean }) => {
     setRole(loggedRole);
     setAdminTab('dashboard');
+    setOperatorTab('capture');
+    setInventorySubTab('mensual');
     setManagedByEnv(meta.managedByEnv);
     apiFetch('/api/auth/me')
       .then((r) => (r.ok ? r.json() : null))
@@ -361,7 +497,13 @@ export default function App() {
     setRole(null);
     setPasswordModalOpen(false);
     setBackupModalOpen(false);
+    setRailHovered(false);
+    setSidebarOpen(false);
     setMaterials([]);
+    setWeeklyEntries([]);
+    setCuts([]);
+    setOperatorTab('capture');
+    setInventorySubTab('mensual');
     setInventoryPeriod(createEmptyPeriod(getCurrentMonthKey()));
     setPreviousInventoryPeriod(null);
     setSyncNotice('');
@@ -706,6 +848,151 @@ export default function App() {
     }
   };
 
+  const handleCreateWeeklyEntry = async (entry: CreateWeeklyEntryPayload): Promise<void> => {
+    if (isFirestoreActive && firebaseUser) {
+      const saved = await createFirestoreWeeklyEntry(entry, firebaseUser.uid);
+      setWeeklyEntries((prev) => [saved, ...prev]);
+      return;
+    }
+
+    const res = await apiFetch('/api/inventory/weekly', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(entry),
+    });
+    const data = await res.json();
+    if (!res.ok) {
+      throw new Error(data?.error || 'No se pudo guardar el registro semanal.');
+    }
+    if (data?.entry) {
+      setWeeklyEntries((prev) => [data.entry as WeeklyInventoryEntry, ...prev]);
+    }
+  };
+
+  const handleAssignWeeklyToCatalog = async (payload: {
+    entryIds: string[];
+    codigo: string;
+    nombre: string;
+    cliente: InventoryClient;
+    unidadBase: WeightUnit;
+    pesoPorBolsa?: number;
+  }): Promise<void> => {
+    await handleImportMaterials(
+      [
+        {
+          codigo: payload.codigo,
+          nombre: payload.nombre,
+          cliente: payload.cliente,
+          unidadBase: payload.unidadBase,
+          ...(payload.pesoPorBolsa ? { pesoPorBolsa: payload.pesoPorBolsa } : {}),
+        },
+      ],
+      'upsert'
+    );
+
+    if (isFirestoreActive) {
+      await Promise.all(
+        payload.entryIds.map((entryId) =>
+          assignFirestoreWeeklyEntryToCatalog(entryId, {
+            codigo: payload.codigo,
+            nombre: payload.nombre,
+            cliente: payload.cliente,
+          })
+        )
+      );
+      setWeeklyEntries((prev) =>
+        prev.map((e) =>
+          payload.entryIds.includes(e.id)
+            ? {
+                ...e,
+                codigo: payload.codigo,
+                nombre: payload.nombre,
+                cliente: payload.cliente,
+                pendienteCatalogo: false,
+                updatedAt: new Date().toISOString(),
+              }
+            : e
+        )
+      );
+      return;
+    }
+
+    const updatedMap = new Map<string, WeeklyInventoryEntry>();
+    for (const entryId of payload.entryIds) {
+      const res = await apiFetch(`/api/inventory/weekly/${encodeURIComponent(entryId)}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          codigo: payload.codigo,
+          nombre: payload.nombre,
+          cliente: payload.cliente,
+          pendienteCatalogo: false,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data?.error || 'No se pudo actualizar el conteo semanal.');
+      }
+      if (data?.entry) updatedMap.set(entryId, data.entry as WeeklyInventoryEntry);
+    }
+    setWeeklyEntries((prev) => prev.map((e) => updatedMap.get(e.id) ?? e));
+  };
+
+  const handleDeleteWeeklyEntry = async (id: string): Promise<void> => {
+    if (isFirestoreActive) {
+      await deleteFirestoreWeeklyEntry(id);
+      setWeeklyEntries((prev) => prev.filter((e) => e.id !== id));
+      return;
+    }
+    const res = await apiFetch(`/api/inventory/weekly/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+    });
+    if (!res.ok) {
+      const data = await res.json().catch(() => ({}));
+      throw new Error(data?.error || 'No se pudo eliminar el conteo semanal.');
+    }
+    setWeeklyEntries((prev) => prev.filter((e) => e.id !== id));
+  };
+
+  const handleSaveCut = async (
+    cut: Omit<InventoryCut, 'createdAt' | 'updatedAt'> & { createdAt?: string }
+  ): Promise<void> => {
+    if (isFirestoreActive) {
+      const saved = await saveFirestoreCut(cut);
+      setCuts((prev) => [saved, ...prev.filter((c) => c.id !== saved.id)]);
+      return;
+    }
+    const res = await apiFetch(`/api/inventory/cuts/${encodeURIComponent(cut.id)}`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(cut),
+    });
+    const data = await res.json();
+    if (!res.ok) {
+      throw new Error(data?.error || 'No se pudo guardar el corte.');
+    }
+    if (data?.cut) {
+      const saved = data.cut as InventoryCut;
+      setCuts((prev) => [saved, ...prev.filter((c) => c.id !== saved.id)]);
+    }
+  };
+
+  const handleDeleteCut = async (id: string): Promise<void> => {
+    if (isFirestoreActive) {
+      await deleteFirestoreCut(id);
+      setCuts((prev) => prev.filter((c) => c.id !== id));
+      return;
+    }
+    const res = await apiFetch(`/api/inventory/cuts/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+    });
+    if (!res.ok) {
+      const data = await res.json().catch(() => ({}));
+      throw new Error(data?.error || 'No se pudo eliminar el corte.');
+    }
+    setCuts((prev) => prev.filter((c) => c.id !== id));
+  };
+
   if (role === null) {
     return (
       <>
@@ -755,6 +1042,7 @@ export default function App() {
       id: 'inventory',
       label: 'Inventario',
       icon: Package,
+      badge: pendingUnassignedCount > 0 ? pendingUnassignedCount : undefined,
       onSelect: () => setAdminTab('inventory'),
     },
     {
@@ -782,6 +1070,21 @@ export default function App() {
       ? 'Registro de Campo'
       : navItems.find((item) => item.id === adminTab)?.label ?? 'Dashboard';
 
+  const railExpanded = railHovered || railPinned;
+  const showRailLabels = railExpanded || sidebarOpen;
+
+  const toggleRailPin = () => {
+    setRailPinned((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem('termopuerto_sidebar_pinned', String(next));
+      } catch {
+        // ignore storage errors
+      }
+      return next;
+    });
+  };
+
   return (
     <div className="flex min-h-screen bg-[#F1F5F9] text-[#0F172A] transition-colors dark:bg-[#0B1120] dark:text-[#F1F5F9]">
       {/* Mobile Sidebar Backdrop */}
@@ -792,20 +1095,36 @@ export default function App() {
         />
       )}
 
-      {/* Left Vertical Sidebar (Admin — Opción B Control Room) */}
+      {/* Desktop Spacer prevents content reflow/jitter while Hover Rail expands */}
+      {role === 'admin' && (
+        <div
+          aria-hidden="true"
+          className={`no-print hidden shrink-0 lg:block transition-[width] duration-200 ease-out ${
+            railPinned ? 'lg:w-[244px]' : 'lg:w-[64px]'
+          }`}
+        />
+      )}
+
+      {/* Left Vertical Hover Rail Sidebar (Admin) */}
       {role === 'admin' && (
         <aside
           aria-label="Menú lateral"
-          className={`no-print fixed inset-y-0 left-0 z-50 flex w-[232px] shrink-0 flex-col border-r border-[#E2E8F0] bg-white transition-transform duration-200 dark:border-[#1F2937] dark:bg-[#111827] lg:static lg:translate-x-0 ${
-            sidebarOpen ? 'translate-x-0' : '-translate-x-full'
-          }`}
+          onMouseEnter={() => setRailHovered(true)}
+          onMouseLeave={() => setRailHovered(false)}
+          className={`no-print fixed inset-y-0 left-0 z-50 flex w-[244px] flex-col border-r border-[#E2E8F0] bg-white transition-all duration-200 ease-out dark:border-[#1F2937] dark:bg-[#111827] lg:z-40 lg:translate-x-0 ${
+            sidebarOpen ? 'translate-x-0 shadow-xl' : '-translate-x-full'
+          } ${railExpanded ? 'lg:w-[244px] lg:shadow-xl' : 'lg:w-[64px] lg:shadow-none'}`}
         >
-          <div className="flex h-16 items-center justify-between border-b border-[#E2E8F0] px-5 dark:border-[#1F2937]">
-            <div className="flex items-center gap-2.5">
-              <span className="inline-flex h-8 w-8 items-center justify-center rounded-lg bg-[#3B82F6]/15 text-[#2563EB] dark:text-[#60A5FA]">
+          <div className="flex h-16 items-center justify-between border-b border-[#E2E8F0] px-4 dark:border-[#1F2937]">
+            <div className="flex items-center gap-2.5 overflow-hidden">
+              <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[#3B82F6]/15 text-[#2563EB] dark:text-[#60A5FA]">
                 <Thermometer className="h-4.5 w-4.5" aria-hidden="true" />
               </span>
-              <span className="font-display text-base font-bold tracking-tight whitespace-nowrap text-[#0F172A] dark:text-[#F1F5F9]">
+              <span
+                className={`font-display text-base font-bold tracking-tight whitespace-nowrap text-[#0F172A] transition-opacity duration-150 dark:text-[#F1F5F9] ${
+                  showRailLabels ? 'opacity-100' : 'lg:pointer-events-none lg:opacity-0'
+                }`}
+              >
                 TermoPuerto
               </span>
             </div>
@@ -817,51 +1136,142 @@ export default function App() {
             >
               <X className="h-4 w-4" />
             </button>
+            {railExpanded && (
+              <button
+                type="button"
+                onClick={toggleRailPin}
+                className="hidden rounded-md p-1.5 text-[#64748B] transition-colors hover:bg-[#F1F5F9] hover:text-[#0F172A] dark:text-[#94A3B8] dark:hover:bg-[#1E293B] dark:hover:text-[#F1F5F9] lg:inline-flex"
+                aria-label={railPinned ? 'Desfijar menú' : 'Fijar menú abierto'}
+                title={railPinned ? 'Desfijar (modo hover)' : 'Fijar menú abierto'}
+              >
+                {railPinned ? <PinOff className="h-4 w-4" /> : <Pin className="h-4 w-4" />}
+              </button>
+            )}
           </div>
 
-          <nav aria-label="Navegación principal" className="flex-1 space-y-1 overflow-y-auto px-3 py-4">
+          <nav aria-label="Navegación principal" className="flex-1 space-y-1 overflow-x-hidden overflow-y-auto px-2.5 py-4">
             {navItems.map((item) => {
               const Icon = item.icon;
               const isActive = adminTab === item.id;
+              const isInventory = item.id === 'inventory';
               return (
-                <button
-                  key={item.id}
-                  type="button"
-                  onClick={() => {
-                    item.onSelect();
-                    setSidebarOpen(false);
-                  }}
-                  className={`flex w-full items-center justify-between gap-2 rounded-lg px-3 py-2.5 text-left text-sm font-medium transition-colors ${
-                    isActive
-                      ? 'bg-[#3B82F6]/12 text-[#1D4ED8] dark:bg-[#3B82F6]/15 dark:text-[#60A5FA]'
-                      : 'text-[#475569] hover:bg-[#F1F5F9] hover:text-[#0F172A] dark:text-[#94A3B8] dark:hover:bg-[#1E293B] dark:hover:text-[#F1F5F9]'
-                  }`}
-                >
-                  <span className="flex items-center gap-2.5 truncate">
-                    <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
-                    <span className="truncate">{item.label}</span>
-                  </span>
-                  {item.badge !== undefined && (
-                    <span className="font-mono text-xs font-semibold tabular-nums text-[#B45309] dark:text-[#FBBF24]">
-                      {item.badge}
+                <div key={item.id}>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (isInventory && showRailLabels) {
+                        setAdminTab('inventory');
+                        setInvMenuOpen((prev) => (adminTab === 'inventory' ? !prev : true));
+                        return;
+                      }
+                      item.onSelect();
+                      setSidebarOpen(false);
+                    }}
+                    title={!showRailLabels ? item.label : undefined}
+                    className={`relative flex w-full items-center justify-between gap-2 rounded-lg px-3 py-2.5 text-left text-sm font-medium transition-colors duration-150 ${
+                      isActive
+                        ? 'bg-[#3B82F6]/12 text-[#1D4ED8] dark:bg-[#3B82F6]/15 dark:text-[#60A5FA]'
+                        : 'text-[#475569] hover:bg-[#F1F5F9] hover:text-[#0F172A] dark:text-[#94A3B8] dark:hover:bg-[#1E293B] dark:hover:text-[#F1F5F9]'
+                    }`}
+                  >
+                    <span className="flex items-center gap-3 overflow-hidden">
+                      <Icon className="h-4.5 w-4.5 shrink-0" aria-hidden="true" />
+                      <span
+                        className={`whitespace-nowrap transition-opacity duration-150 ${
+                          showRailLabels ? 'opacity-100' : 'lg:pointer-events-none lg:opacity-0'
+                        }`}
+                      >
+                        {item.label}
+                      </span>
                     </span>
+
+                    {showRailLabels && (item.badge !== undefined || isInventory) && (
+                      <span className="flex shrink-0 items-center gap-1.5">
+                        {item.badge !== undefined && (
+                          <span className="font-mono text-xs font-semibold tabular-nums text-[#B45309] dark:text-[#FBBF24]">
+                            {item.badge}
+                          </span>
+                        )}
+                        {isInventory && (
+                          <ChevronRight
+                            className={`h-3.5 w-3.5 transition-transform duration-150 ${
+                              invMenuOpen ? 'rotate-90' : ''
+                            }`}
+                          />
+                        )}
+                      </span>
+                    )}
+
+                    {!showRailLabels && item.badge !== undefined && (
+                      <span className="absolute top-1.5 right-1.5 hidden font-mono text-[10px] font-bold leading-none tabular-nums text-[#B45309] dark:text-[#FBBF24] lg:inline">
+                        {item.badge}
+                      </span>
+                    )}
+                  </button>
+
+                  {isInventory && showRailLabels && invMenuOpen && (
+                    <div className="mt-1 space-y-0.5 pl-10 pr-2">
+                      {(
+                        [
+                          { id: 'mensual' as InventorySubTab, label: 'Mensual' },
+                          {
+                            id: 'semanal' as InventorySubTab,
+                            label: 'Semanal',
+                            badge: pendingUnassignedCount > 0 ? pendingUnassignedCount : undefined,
+                          },
+                          { id: 'cortes' as InventorySubTab, label: 'Cortes' },
+                        ]
+                      ).map((sub) => {
+                        const subActive = adminTab === 'inventory' && inventorySubTab === sub.id;
+                        return (
+                          <button
+                            key={sub.id}
+                            type="button"
+                            onClick={() => {
+                              setAdminTab('inventory');
+                              setInventorySubTab(sub.id);
+                              setSidebarOpen(false);
+                            }}
+                            className={`flex w-full items-center justify-between rounded-md px-2.5 py-1.5 text-left text-xs transition-colors duration-150 ${
+                              subActive
+                                ? 'font-semibold text-[#1D4ED8] dark:text-[#60A5FA]'
+                                : 'text-[#64748B] hover:bg-[#F1F5F9] hover:text-[#0F172A] dark:text-[#94A3B8] dark:hover:bg-[#1E293B] dark:hover:text-[#F1F5F9]'
+                            }`}
+                          >
+                            <span className="whitespace-nowrap">{sub.label}</span>
+                            {sub.badge !== undefined && (
+                              <span className="font-mono text-[11px] font-semibold tabular-nums text-[#B45309] dark:text-[#FBBF24]">
+                                {sub.badge}
+                              </span>
+                            )}
+                          </button>
+                        );
+                      })}
+                    </div>
                   )}
-                </button>
+                </div>
               );
             })}
           </nav>
 
-          <div className="space-y-1 border-t border-[#E2E8F0] px-3 py-3 dark:border-[#1F2937]">
+          <div className="space-y-1 overflow-x-hidden border-t border-[#E2E8F0] px-2.5 py-3 dark:border-[#1F2937]">
             <button
               type="button"
               onClick={() => {
                 setBackupModalOpen(true);
                 setSidebarOpen(false);
               }}
-              className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-xs font-medium text-[#475569] transition-colors hover:bg-[#F1F5F9] hover:text-[#0F172A] dark:text-[#94A3B8] dark:hover:bg-[#1E293B] dark:hover:text-[#F1F5F9]"
+              title={!showRailLabels ? 'Copia de Seguridad' : undefined}
+              className="flex w-full items-center gap-3 rounded-lg px-3 py-2 text-xs font-medium text-[#475569] transition-colors hover:bg-[#F1F5F9] hover:text-[#0F172A] dark:text-[#94A3B8] dark:hover:bg-[#1E293B] dark:hover:text-[#F1F5F9]"
             >
               <HardDrive className="h-4 w-4 shrink-0" />
-              <span>Copia de Seguridad</span>
+              <span
+                className={`whitespace-nowrap transition-opacity duration-150 ${
+                  showRailLabels ? 'opacity-100' : 'lg:pointer-events-none lg:opacity-0'
+                }`}
+              >
+                Copia de Seguridad
+              </span>
             </button>
             <button
               type="button"
@@ -869,26 +1279,47 @@ export default function App() {
                 setPasswordModalOpen(true);
                 setSidebarOpen(false);
               }}
-              className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-xs font-medium text-[#475569] transition-colors hover:bg-[#F1F5F9] hover:text-[#0F172A] dark:text-[#94A3B8] dark:hover:bg-[#1E293B] dark:hover:text-[#F1F5F9]"
+              title={!showRailLabels ? 'Cambiar Contraseña' : undefined}
+              className="flex w-full items-center gap-3 rounded-lg px-3 py-2 text-xs font-medium text-[#475569] transition-colors hover:bg-[#F1F5F9] hover:text-[#0F172A] dark:text-[#94A3B8] dark:hover:bg-[#1E293B] dark:hover:text-[#F1F5F9]"
             >
               <KeyRound className="h-4 w-4 shrink-0" />
-              <span>Cambiar Contraseña</span>
+              <span
+                className={`whitespace-nowrap transition-opacity duration-150 ${
+                  showRailLabels ? 'opacity-100' : 'lg:pointer-events-none lg:opacity-0'
+                }`}
+              >
+                Cambiar Contraseña
+              </span>
             </button>
             <button
               type="button"
               onClick={() => setIsDark((prev) => !prev)}
-              className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-xs font-medium text-[#475569] transition-colors hover:bg-[#F1F5F9] hover:text-[#0F172A] dark:text-[#94A3B8] dark:hover:bg-[#1E293B] dark:hover:text-[#F1F5F9]"
+              title={!showRailLabels ? (isDark ? 'Modo Claro' : 'Modo Oscuro') : undefined}
+              className="flex w-full items-center gap-3 rounded-lg px-3 py-2 text-xs font-medium text-[#475569] transition-colors hover:bg-[#F1F5F9] hover:text-[#0F172A] dark:text-[#94A3B8] dark:hover:bg-[#1E293B] dark:hover:text-[#F1F5F9]"
             >
               {isDark ? <Sun className="h-4 w-4 shrink-0" /> : <Moon className="h-4 w-4 shrink-0" />}
-              <span>{isDark ? 'Modo Claro' : 'Modo Oscuro'}</span>
+              <span
+                className={`whitespace-nowrap transition-opacity duration-150 ${
+                  showRailLabels ? 'opacity-100' : 'lg:pointer-events-none lg:opacity-0'
+                }`}
+              >
+                {isDark ? 'Modo Claro' : 'Modo Oscuro'}
+              </span>
             </button>
             <button
               type="button"
               onClick={handleLogout}
-              className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-xs font-medium text-[#475569] transition-colors hover:bg-[#EF4444]/10 hover:text-[#B91C1C] dark:text-[#94A3B8] dark:hover:bg-[#EF4444]/15 dark:hover:text-[#F87171]"
+              title={!showRailLabels ? 'Cerrar Sesión' : undefined}
+              className="flex w-full items-center gap-3 rounded-lg px-3 py-2 text-xs font-medium text-[#475569] transition-colors hover:bg-[#EF4444]/10 hover:text-[#B91C1C] dark:text-[#94A3B8] dark:hover:bg-[#EF4444]/15 dark:hover:text-[#F87171]"
             >
               <LogOut className="h-4 w-4 shrink-0" />
-              <span>Cerrar Sesión</span>
+              <span
+                className={`whitespace-nowrap transition-opacity duration-150 ${
+                  showRailLabels ? 'opacity-100' : 'lg:pointer-events-none lg:opacity-0'
+                }`}
+              >
+                Cerrar Sesión
+              </span>
             </button>
           </div>
         </aside>
@@ -968,7 +1399,7 @@ export default function App() {
         </header>
 
         {/* Main Content Viewport */}
-        <main className="mx-auto w-full max-w-[1440px] flex-1 space-y-5 px-4 py-6 sm:px-6 lg:px-8">
+        <main className="mx-auto w-full max-w-[1600px] flex-1 space-y-5 px-4 py-6 sm:px-6 lg:px-8">
           {/* Compact Storage / Firestore Strip */}
           <section
             aria-label="Estado de almacenamiento"
@@ -1058,15 +1489,82 @@ export default function App() {
             </div>
           )}
 
+          {role === 'admin' &&
+            pendingUnassignedCount > 0 &&
+            !(adminTab === 'inventory' && inventorySubTab === 'semanal') && (
+              <div
+                role="alert"
+                className="no-print flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[#D97706]/50 bg-[#FFFBEB] px-4 py-2.5 text-xs text-[#92400E] dark:border-[#D97706]/40 dark:bg-[#451A03]/30 dark:text-[#FDE68A]"
+              >
+                <span className="flex items-center gap-2 font-medium">
+                  <AlertTriangle className="h-4 w-4 shrink-0 text-[#B45309] dark:text-[#FBBF24]" />
+                  Hay {pendingUnassignedCount} materia(s) prima(s) nueva(s) reportada(s) desde Inventario Semanal sin asignar ni registrar en el catálogo.
+                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAdminTab('inventory');
+                    setInventorySubTab('semanal');
+                  }}
+                  className="rounded-md bg-[#D97706] px-3 py-1 text-xs font-semibold text-white transition-colors hover:bg-[#B45309]"
+                >
+                  Revisar ahora
+                </button>
+              </div>
+            )}
+
         {role === 'operator' ? (
-          <OperatorCaptureView
-            onRecordSaved={handleRecordSaved}
-            onCreateRecord={handleCreateRecord}
-            knownVessels={knownVessels}
-            roleLabel="Operador"
-            allowAssignment={false}
-            thresholds={thresholds}
-          />
+          <div className="space-y-4">
+            <div className="inline-flex rounded-lg border border-[#E2E8F0] bg-white p-1 dark:border-[#1F2937] dark:bg-[#111827]">
+              <button
+                type="button"
+                onClick={() => setOperatorTab('capture')}
+                className={`rounded-md px-4 py-1.5 text-xs font-semibold transition-colors ${
+                  operatorTab === 'capture'
+                    ? 'bg-[#2563EB] text-white dark:bg-[#3B82F6]'
+                    : 'text-[#64748B] hover:text-[#0F172A] dark:text-[#94A3B8] dark:hover:text-[#F1F5F9]'
+                }`}
+              >
+                Capturas (Temperatura)
+              </button>
+              <button
+                type="button"
+                onClick={() => setOperatorTab('weekly')}
+                className={`rounded-md px-4 py-1.5 text-xs font-semibold transition-colors ${
+                  operatorTab === 'weekly'
+                    ? 'bg-[#2563EB] text-white dark:bg-[#3B82F6]'
+                    : 'text-[#64748B] hover:text-[#0F172A] dark:text-[#94A3B8] dark:hover:text-[#F1F5F9]'
+                }`}
+              >
+                Inventario Semanal
+              </button>
+            </div>
+
+            {operatorTab === 'capture' ? (
+              <OperatorCaptureView
+                onRecordSaved={handleRecordSaved}
+                onCreateRecord={handleCreateRecord}
+                knownVessels={knownVessels}
+                roleLabel="Operador"
+                allowAssignment={false}
+                thresholds={thresholds}
+              />
+            ) : (
+              <Suspense
+                fallback={
+                  <div className="h-48 w-full animate-pulse rounded-lg bg-white dark:bg-[#111827]" />
+                }
+              >
+                <WeeklyInventoryOperatorView
+                  materials={materials}
+                  entries={weeklyEntries}
+                  loading={loadingInventory || loadingWeekly}
+                  onCreateEntry={handleCreateWeeklyEntry}
+                  onDeleteEntry={handleDeleteWeeklyEntry}
+                />
+              </Suspense>
+            )}
+          </div>
         ) : (
           <Suspense
             fallback={
@@ -1139,18 +1637,88 @@ export default function App() {
               />
             )}
             {adminTab === 'inventory' && (
-              <InventoryView
-                month={inventoryMonth}
-                onChangeMonth={setInventoryMonth}
-                materials={materials}
-                period={inventoryPeriod}
-                previousPeriod={previousInventoryPeriod}
-                loading={loadingInventory}
-                isFirestoreActive={isFirestoreActive}
-                onImportMaterials={handleImportMaterials}
-                onDeleteMaterial={handleDeleteMaterial}
-                onSavePeriod={handleSaveInventoryPeriod}
-              />
+              <div className="space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[#E2E8F0] bg-white px-4 py-2.5 dark:border-[#1F2937] dark:bg-[#111827]">
+                  <div className="inline-flex flex-wrap gap-1 rounded-lg bg-[#F1F5F9] p-1 dark:bg-[#0B1120]">
+                    <button
+                      type="button"
+                      onClick={() => setInventorySubTab('mensual')}
+                      className={`rounded-md px-3.5 py-1.5 text-xs font-semibold transition-colors ${
+                        inventorySubTab === 'mensual'
+                          ? 'bg-white text-[#0F172A] shadow-xs dark:bg-[#1E293B] dark:text-[#F1F5F9]'
+                          : 'text-[#64748B] hover:text-[#0F172A] dark:text-[#94A3B8] dark:hover:text-[#F1F5F9]'
+                      }`}
+                    >
+                      Inventario Mensual
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setInventorySubTab('semanal')}
+                      className={`inline-flex items-center gap-1.5 rounded-md px-3.5 py-1.5 text-xs font-semibold transition-colors ${
+                        inventorySubTab === 'semanal'
+                          ? 'bg-white text-[#0F172A] shadow-xs dark:bg-[#1E293B] dark:text-[#F1F5F9]'
+                          : 'text-[#64748B] hover:text-[#0F172A] dark:text-[#94A3B8] dark:hover:text-[#F1F5F9]'
+                      }`}
+                    >
+                      <span>Inventario Semanal</span>
+                      {pendingUnassignedCount > 0 && (
+                        <span className="inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-[#D97706] px-1 font-mono text-[10px] font-bold text-white">
+                          {pendingUnassignedCount}
+                        </span>
+                      )}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setInventorySubTab('cortes')}
+                      className={`rounded-md px-3.5 py-1.5 text-xs font-semibold transition-colors ${
+                        inventorySubTab === 'cortes'
+                          ? 'bg-white text-[#0F172A] shadow-xs dark:bg-[#1E293B] dark:text-[#F1F5F9]'
+                          : 'text-[#64748B] hover:text-[#0F172A] dark:text-[#94A3B8] dark:hover:text-[#F1F5F9]'
+                      }`}
+                    >
+                      Cortes
+                    </button>
+                  </div>
+                </div>
+
+                {inventorySubTab === 'mensual' && (
+                  <InventoryView
+                    month={inventoryMonth}
+                    onChangeMonth={setInventoryMonth}
+                    materials={materials}
+                    period={inventoryPeriod}
+                    previousPeriod={previousInventoryPeriod}
+                    loading={loadingInventory}
+                    isFirestoreActive={isFirestoreActive}
+                    onImportMaterials={handleImportMaterials}
+                    onDeleteMaterial={handleDeleteMaterial}
+                    onSavePeriod={handleSaveInventoryPeriod}
+                  />
+                )}
+
+                {inventorySubTab === 'semanal' && (
+                  <WeeklyInventoryAdminView
+                    materials={materials}
+                    entries={weeklyEntries}
+                    loading={loadingWeekly}
+                    onAssignToCatalog={handleAssignWeeklyToCatalog}
+                    onDeleteEntry={handleDeleteWeeklyEntry}
+                    onAddEntry={handleCreateWeeklyEntry}
+                  />
+                )}
+
+                {inventorySubTab === 'cortes' && (
+                  <InventoryCutsView
+                    materials={materials}
+                    monthlyPeriod={inventoryPeriod}
+                    weeklyEntries={weeklyEntries}
+                    cuts={cuts}
+                    loading={loadingCuts}
+                    onSaveCut={handleSaveCut}
+                    onDeleteCut={handleDeleteCut}
+                  />
+                )}
+              </div>
             )}
             {adminTab === 'reports' && (
               <ReportBuilderView
