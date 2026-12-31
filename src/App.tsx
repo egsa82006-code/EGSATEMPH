@@ -129,7 +129,9 @@ import {
   deleteFirestoreWeeklyEntry,
   fetchFirestoreCuts,
   fetchFirestoreWeeklyEntries,
+  fetchFirestoreWeeklyPeriodPair,
   saveFirestoreCut,
+  saveFirestoreWeeklyPeriod,
 } from './services/firestoreWeeklyAndCuts';
 import {
   InventoryClient,
@@ -137,9 +139,12 @@ import {
   InventoryPeriod,
   RawMaterial,
   WeeklyInventoryEntry,
+  WeeklyPeriod,
   WeightUnit,
   createEmptyPeriod,
+  createEmptyWeeklyPeriod,
   getCurrentMonthKey,
+  getIsoWeekKey,
 } from './types/rawMaterialInventory';
 
 type AdminTab = 'dashboard' | 'assign' | 'assignments' | 'capture' | 'inventory' | 'reports' | 'workspace' | 'settings';
@@ -182,8 +187,14 @@ export default function App() {
   const [loadingInventory, setLoadingInventory] = useState<boolean>(false);
   const [operatorTab, setOperatorTab] = useState<OperatorTab>('capture');
   const [inventorySubTab, setInventorySubTab] = useState<InventorySubTab>('mensual');
+  const [inventoryWeek, setInventoryWeek] = useState<string>(() => getIsoWeekKey());
   const [weeklyEntries, setWeeklyEntries] = useState<WeeklyInventoryEntry[]>([]);
   const [loadingWeekly, setLoadingWeekly] = useState<boolean>(false);
+  const [weeklyPeriod, setWeeklyPeriod] = useState<WeeklyPeriod>(() =>
+    createEmptyWeeklyPeriod(getIsoWeekKey())
+  );
+  const [previousWeeklyPeriod, setPreviousWeeklyPeriod] = useState<WeeklyPeriod | null>(null);
+  const [loadingWeeklyPeriod, setLoadingWeeklyPeriod] = useState<boolean>(false);
   const [cuts, setCuts] = useState<InventoryCut[]>([]);
   const [loadingCuts, setLoadingCuts] = useState<boolean>(false);
 
@@ -417,6 +428,48 @@ export default function App() {
     };
   }, [role, authReady, isFirestoreActive, firebaseUser, adminTab, operatorTab]);
 
+  // Load weekly period (admin only: adjustments, Excel count imports, theoreticals, lock status)
+  useEffect(() => {
+    if (role !== 'admin' || !authReady || adminTab !== 'inventory') return;
+    let active = true;
+
+    const loadWeeklyPeriod = async () => {
+      setLoadingWeeklyPeriod(true);
+      try {
+        if (isFirestoreActive && firebaseUser) {
+          const pair = await fetchFirestoreWeeklyPeriodPair(inventoryWeek);
+          if (!active) return;
+          setWeeklyPeriod(pair.period);
+          setPreviousWeeklyPeriod(pair.previousPeriod);
+        } else {
+          const res = await apiFetch(
+            `/api/inventory/weekly-periods/${encodeURIComponent(inventoryWeek)}`
+          );
+          const data = await res.json();
+          if (!active) return;
+          if (!res.ok) {
+            throw new Error(data?.error || 'No se pudo cargar el cierre semanal.');
+          }
+          setWeeklyPeriod(data.period ?? createEmptyWeeklyPeriod(inventoryWeek));
+          setPreviousWeeklyPeriod(data.previousPeriod ?? null);
+        }
+      } catch (err: unknown) {
+        if (active) {
+          setFirestoreError(
+            err instanceof Error ? err.message : 'No se pudo cargar el cierre semanal.'
+          );
+        }
+      } finally {
+        if (active) setLoadingWeeklyPeriod(false);
+      }
+    };
+
+    void loadWeeklyPeriod();
+    return () => {
+      active = false;
+    };
+  }, [role, authReady, adminTab, inventoryWeek, isFirestoreActive, firebaseUser]);
+
   // Load saved cuts (admin only, inside Inventario)
   useEffect(() => {
     if (role !== 'admin' || !authReady || adminTab !== 'inventory') return;
@@ -506,6 +559,9 @@ export default function App() {
     setInventorySubTab('mensual');
     setInventoryPeriod(createEmptyPeriod(getCurrentMonthKey()));
     setPreviousInventoryPeriod(null);
+    setInventoryWeek(getIsoWeekKey());
+    setWeeklyPeriod(createEmptyWeeklyPeriod(getIsoWeekKey()));
+    setPreviousWeeklyPeriod(null);
     setSyncNotice('');
     setFirestoreError('');
   };
@@ -845,6 +901,32 @@ export default function App() {
       setInventoryPeriod(data.period as InventoryPeriod);
     } else {
       setInventoryPeriod(next);
+    }
+  };
+
+  const handleSaveWeeklyPeriod = async (next: WeeklyPeriod): Promise<void> => {
+    if (isFirestoreActive) {
+      const saved = await saveFirestoreWeeklyPeriod(next);
+      setWeeklyPeriod(saved);
+      return;
+    }
+
+    const res = await apiFetch(
+      `/api/inventory/weekly-periods/${encodeURIComponent(next.weekKey)}`,
+      {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(next),
+      }
+    );
+    const data = await res.json();
+    if (!res.ok) {
+      throw new Error(data?.error || 'No se pudo guardar el inventario semanal.');
+    }
+    if (data?.period) {
+      setWeeklyPeriod(data.period as WeeklyPeriod);
+    } else {
+      setWeeklyPeriod(next);
     }
   };
 
@@ -1698,9 +1780,17 @@ export default function App() {
 
                 {inventorySubTab === 'semanal' && (
                   <WeeklyInventoryAdminView
+                    weekKey={inventoryWeek}
+                    onChangeWeek={setInventoryWeek}
                     materials={materials}
                     entries={weeklyEntries}
-                    loading={loadingWeekly}
+                    weeklyPeriod={weeklyPeriod}
+                    previousWeeklyPeriod={previousWeeklyPeriod}
+                    loading={loadingWeekly || loadingWeeklyPeriod}
+                    isFirestoreActive={isFirestoreActive}
+                    onImportMaterials={handleImportMaterials}
+                    onDeleteMaterial={handleDeleteMaterial}
+                    onSaveWeeklyPeriod={handleSaveWeeklyPeriod}
                     onAssignToCatalog={handleAssignWeeklyToCatalog}
                     onDeleteEntry={handleDeleteWeeklyEntry}
                     onAddEntry={handleCreateWeeklyEntry}

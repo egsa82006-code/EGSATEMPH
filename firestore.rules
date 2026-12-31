@@ -258,6 +258,32 @@ service cloud.firestore {
       );
     }
 
+    function isValidWeekId(id) {
+      return id is string && id.size() == 8 && id.matches('^\\d{4}-W\\d{2}$');
+    }
+
+    function isValidWeeklyPeriod(data) {
+      return data.keys().hasAll(['weekKey', 'status', 'entries', 'theoreticals', 'updatedAt']) &&
+        data.keys().hasOnly(['weekKey', 'status', 'entries', 'theoreticals', 'closedAt', 'reopenedAt', 'updatedAt']) &&
+        isValidWeekId(data.weekKey) &&
+        data.status is string && data.status in ['open', 'closed'] &&
+        data.entries is list && data.entries.size() <= 1000 &&
+        data.theoreticals is map && data.theoreticals.size() <= 1000 &&
+        (!('closedAt' in data) || (data.closedAt is string && data.closedAt.size() <= 40)) &&
+        (!('reopenedAt' in data) || (data.reopenedAt is string && data.reopenedAt.size() <= 40)) &&
+        data.updatedAt is timestamp;
+    }
+
+    match /weekly_periods/{weekId} {
+      allow get, list: if isAdmin();
+      allow create, update: if isAdmin() &&
+        isValidWeekId(weekId) &&
+        isValidWeeklyPeriod(incoming()) &&
+        incoming().weekKey == weekId &&
+        incoming().updatedAt == request.time;
+      allow delete: if isAdmin() && isValidWeekId(weekId);
+    }
+
     function isValidInventoryCut(data) {
       return data.keys().hasAll(['id', 'titulo', 'fecha', 'scope', 'rows', 'createdAt', 'updatedAt']) &&
         data.keys().hasOnly(['id', 'titulo', 'fecha', 'scope', 'origen', 'nota', 'rows', 'createdAt', 'updatedAt']) &&

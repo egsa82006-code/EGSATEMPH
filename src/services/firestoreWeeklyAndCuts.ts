@@ -19,13 +19,18 @@ import {
   InventoryClientFilter,
   InventoryCut,
   InventoryCutRow,
+  InventoryEntry,
   InventoryEntryMode,
   WeeklyInventoryEntry,
+  WeeklyPeriod,
   WeightUnit,
+  createEmptyWeeklyPeriod,
+  getPreviousWeekKey,
   normalizeInventoryClient,
 } from '../types/rawMaterialInventory';
 
 const WEEKLY_COLLECTION = 'weekly_inventory';
+const WEEKLY_PERIODS_COLLECTION = 'weekly_periods';
 const CUTS_COLLECTION = 'inventory_cuts';
 
 function parseTimestamp(val: unknown): string {
@@ -153,6 +158,110 @@ export async function deleteFirestoreWeeklyEntry(entryId: string): Promise<void>
     await deleteDoc(doc(db, WEEKLY_COLLECTION, entryId));
   } catch (error) {
     handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+// ---- Weekly Periods (Admin Only — Excel imports, adjustments, theoreticals, lock) ----
+function hydrateWeeklyPeriod(
+  weekKey: string,
+  d: Record<string, unknown> | undefined
+): WeeklyPeriod {
+  if (!d) return createEmptyWeeklyPeriod(weekKey);
+  const rawEntries = Array.isArray(d.entries) ? (d.entries as InventoryEntry[]) : [];
+  const rawTheo =
+    d.theoreticals && typeof d.theoreticals === 'object'
+      ? (d.theoreticals as Record<string, number>)
+      : {};
+  const period: WeeklyPeriod = {
+    weekKey,
+    status: d.status === 'closed' ? 'closed' : 'open',
+    entries: rawEntries,
+    theoreticals: rawTheo,
+    updatedAt: parseTimestamp(d.updatedAt),
+  };
+  if (typeof d.closedAt === 'string' && d.closedAt.trim()) period.closedAt = d.closedAt;
+  if (typeof d.reopenedAt === 'string' && d.reopenedAt.trim()) period.reopenedAt = d.reopenedAt;
+  return period;
+}
+
+function sanitizeWeeklyPeriodEntries(entries: InventoryEntry[]): InventoryEntry[] {
+  return entries.slice(0, 1000).map((e) => {
+    const clean: InventoryEntry = {
+      id: String(e.id),
+      codigo: String(e.codigo).slice(0, 40),
+      nombre: String(e.nombre).slice(0, 120),
+      tipo: e.tipo === 'adjustment' || e.tipo === 'excel' ? e.tipo : 'count',
+      modo: e.modo === 'bags' || e.modo === 'pallets' ? e.modo : 'direct',
+      signo: e.signo === -1 ? -1 : 1,
+      cantidad: Number(e.cantidad),
+      unidad: e.unidad === 'lb' || e.unidad === 'qq' ? e.unidad : 'kg',
+      totalKg: Number(e.totalKg),
+      totalLb: Number(e.totalLb),
+      totalQq: Number(e.totalQq),
+      resumenOriginal: String(e.resumenOriginal).slice(0, 120),
+      createdAt: String(e.createdAt),
+    };
+    if (typeof e.tarimas === 'number' && Number.isFinite(e.tarimas)) clean.tarimas = e.tarimas;
+    if (typeof e.bolsas === 'number' && Number.isFinite(e.bolsas)) clean.bolsas = e.bolsas;
+    const cliente = normalizeInventoryClient(e.cliente);
+    if (cliente) clean.cliente = cliente;
+    if (e.motivo?.trim()) clean.motivo = e.motivo.trim().slice(0, 240);
+    return clean;
+  });
+}
+
+export async function fetchFirestoreWeeklyPeriodPair(
+  weekKey: string
+): Promise<{ period: WeeklyPeriod; previousPeriod: WeeklyPeriod | null }> {
+  const prevWeekKey = getPreviousWeekKey(weekKey);
+  try {
+    const [curSnap, prevSnap] = await Promise.all([
+      getDoc(doc(db, WEEKLY_PERIODS_COLLECTION, weekKey)),
+      getDoc(doc(db, WEEKLY_PERIODS_COLLECTION, prevWeekKey)),
+    ]);
+    return {
+      period: curSnap.exists()
+        ? hydrateWeeklyPeriod(weekKey, curSnap.data())
+        : createEmptyWeeklyPeriod(weekKey),
+      previousPeriod: prevSnap.exists()
+        ? hydrateWeeklyPeriod(prevWeekKey, prevSnap.data())
+        : null,
+    };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.GET, `${WEEKLY_PERIODS_COLLECTION}/${weekKey}`);
+  }
+}
+
+export async function saveFirestoreWeeklyPeriod(period: WeeklyPeriod): Promise<WeeklyPeriod> {
+  const path = `${WEEKLY_PERIODS_COLLECTION}/${period.weekKey}`;
+  const cleanEntries = sanitizeWeeklyPeriodEntries(period.entries);
+  const cleanTheoreticals: Record<string, number> = {};
+  for (const [k, v] of Object.entries(period.theoreticals || {})) {
+    if (typeof v === 'number' && Number.isFinite(v) && v >= 0) {
+      cleanTheoreticals[k.trim().toUpperCase().slice(0, 60)] = v;
+    }
+  }
+
+  const payload: Record<string, unknown> = {
+    weekKey: period.weekKey,
+    status: period.status === 'closed' ? 'closed' : 'open',
+    entries: cleanEntries,
+    theoreticals: cleanTheoreticals,
+    updatedAt: serverTimestamp(),
+  };
+  if (period.closedAt) payload.closedAt = period.closedAt.slice(0, 40);
+  if (period.reopenedAt) payload.reopenedAt = period.reopenedAt.slice(0, 40);
+
+  try {
+    await setDoc(doc(db, WEEKLY_PERIODS_COLLECTION, period.weekKey), payload);
+    return {
+      ...period,
+      entries: cleanEntries,
+      theoreticals: cleanTheoreticals,
+      updatedAt: new Date().toISOString(),
+    };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
   }
 }
 

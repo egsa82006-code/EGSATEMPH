@@ -33,6 +33,7 @@ import {
   formatInventoryClientLabel,
   formatQq,
   getIsoWeekKey,
+  getPreviousWeekKey,
   normalizeInventoryClient,
   sortConsolidatedRows,
   type InventoryPeriod,
@@ -1356,5 +1357,163 @@ test('Weekly inventory & Cuts: computes difference location, flags unregistered 
   });
   assert.equal(cutDel.status, 200);
 });
+
+test('Weekly periods: getPreviousWeekKey year rollover, weekly PDF, admin RBAC, and closed-week lock', async () => {
+  assert.equal(getPreviousWeekKey('2026-W53'), '2026-W52');
+  assert.equal(getPreviousWeekKey('2027-W01'), '2026-W53');
+  assert.equal(getPreviousWeekKey('2026-W01'), '2025-W52');
+
+  const pdfDoc = buildInventoryPdfDoc(
+    {
+      month: '2026-W53',
+      status: 'open',
+      entries: [
+        {
+          id: 'W-1',
+          codigo: '6',
+          nombre: 'Maíz Amarillo',
+          cliente: 'IDC',
+          tipo: 'count',
+          modo: 'bags',
+          signo: 1,
+          bolsas: 10,
+          cantidad: 45,
+          unidad: 'kg',
+          totalKg: 450,
+          totalLb: 992.07,
+          totalQq: 9.9207,
+          resumenOriginal: '10 bolsas × 45 kg',
+          createdAt: '2026-12-30T10:00:00.000Z',
+        },
+      ],
+      theoreticals: { 'IDC:6': 10 },
+      updatedAt: '2026-12-30T10:00:00.000Z',
+    },
+    [],
+    { scope: 'IDC' }
+  );
+  assert.ok(pdfDoc.output('arraybuffer').byteLength > 1000);
+
+  const opLogin = await fetch(`${baseUrl}/api/auth/login`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ role: 'operator', password: 'op-new-password' }),
+  });
+  const { token: opToken } = await opLogin.json();
+
+  const adminLogin = await fetch(`${baseUrl}/api/auth/login`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ role: 'admin', password: 'admin-master-pass' }),
+  });
+  const { token: adminToken } = await adminLogin.json();
+
+  // Operator blocked from weekly periods
+  assert.equal(
+    (
+      await fetch(`${baseUrl}/api/inventory/weekly-periods/2026-W53`, {
+        headers: { Authorization: `Bearer ${opToken}` },
+      })
+    ).status,
+    403
+  );
+  assert.equal(
+    (
+      await fetch(`${baseUrl}/api/inventory/weekly-periods/2026-W53`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${opToken}` },
+        body: JSON.stringify({ status: 'open', entries: [], theoreticals: {} }),
+      })
+    ).status,
+    403
+  );
+
+  // Invalid week format rejected
+  assert.equal(
+    (
+      await fetch(`${baseUrl}/api/inventory/weekly-periods/2026-12`, {
+        headers: { Authorization: `Bearer ${adminToken}` },
+      })
+    ).status,
+    400
+  );
+
+  // Admin saves previous week and current week
+  const prevPut = await fetch(`${baseUrl}/api/inventory/weekly-periods/2026-W52`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminToken}` },
+    body: JSON.stringify({
+      status: 'open',
+      entries: [
+        {
+          id: 'WADJ-PREV',
+          codigo: '6',
+          nombre: 'Maíz Amarillo',
+          cliente: 'IDC',
+          tipo: 'excel',
+          modo: 'direct',
+          signo: 1,
+          cantidad: 500,
+          unidad: 'lb',
+          totalKg: 226.7985,
+          totalLb: 500,
+          totalQq: 5,
+          resumenOriginal: '500 lb',
+          createdAt: '2026-12-23T10:00:00.000Z',
+        },
+      ],
+      theoreticals: {},
+    }),
+  });
+  assert.equal(prevPut.status, 200);
+
+  const curGet = await fetch(`${baseUrl}/api/inventory/weekly-periods/2026-W53`, {
+    headers: { Authorization: `Bearer ${adminToken}` },
+  });
+  assert.equal(curGet.status, 200);
+  const curBody = await curGet.json();
+  assert.equal(curBody.period.weekKey, '2026-W53');
+  assert.equal(curBody.previousPeriod.weekKey, '2026-W52');
+
+  // Admin closes week
+  const closeRes = await fetch(`${baseUrl}/api/inventory/weekly-periods/2026-W53`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminToken}` },
+    body: JSON.stringify({
+      status: 'closed',
+      entries: [],
+      theoreticals: { 'IDC:6': 12.5 },
+      closedAt: new Date().toISOString(),
+    }),
+  });
+  assert.equal(closeRes.status, 200);
+
+  // Editing while closed returns 409
+  const lockedRes = await fetch(`${baseUrl}/api/inventory/weekly-periods/2026-W53`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminToken}` },
+    body: JSON.stringify({
+      status: 'closed',
+      entries: [],
+      theoreticals: { 'IDC:6': 99 },
+    }),
+  });
+  assert.equal(lockedRes.status, 409);
+
+  // Reopening works
+  const reopenRes = await fetch(`${baseUrl}/api/inventory/weekly-periods/2026-W53`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminToken}` },
+    body: JSON.stringify({
+      status: 'open',
+      entries: [],
+      theoreticals: { 'IDC:6': 12.5 },
+      reopenedAt: new Date().toISOString(),
+    }),
+  });
+  assert.equal(reopenRes.status, 200);
+  assert.equal((await reopenRes.json()).period.status, 'open');
+});
+
 
 

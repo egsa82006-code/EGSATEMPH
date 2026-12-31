@@ -9,11 +9,12 @@ import {
   InventorySortOption,
   formatEntryOriginal,
   formatInventoryClientLabel,
-  formatMonthLabel,
   formatNumber,
+  formatPeriodLabel,
   formatQq,
   formatSignedQq,
-  getPreviousMonthKey,
+  getPreviousPeriodKey,
+  isWeekKey,
   sortConsolidatedRows,
 } from '../types/rawMaterialInventory';
 
@@ -139,7 +140,8 @@ export function exportInventoryExcelWorkbook(
   rows: ConsolidatedInventoryRow[],
   scope: InventoryClientFilter = 'ALL'
 ): void {
-  const prevLabel = formatMonthLabel(getPreviousMonthKey(period.month));
+  const isWeekly = isWeekKey(period.month);
+  const prevLabel = formatPeriodLabel(getPreviousPeriodKey(period.month));
   const summaryRows = rows.map((r) => ({
     Cliente: formatInventoryClientLabel(r.cliente),
     Codigo: r.codigo,
@@ -151,9 +153,12 @@ export function exportInventoryExcelWorkbook(
     Teorico_QQ: r.teoricoQq !== null ? Number(r.teoricoQq.toFixed(4)) : '',
     Dif_Teorico_QQ: r.diffTeoricoQq !== null ? Number(r.diffTeoricoQq.toFixed(4)) : '',
     Dif_Teorico_Pct: r.diffTeoricoPct !== null ? `${r.diffTeoricoPct.toFixed(2)}%` : '',
-    [`Mes_Ant_${prevLabel}_QQ`]: r.mesAnteriorQq !== null ? Number(r.mesAnteriorQq.toFixed(4)) : '',
-    Var_Mes_Ant_QQ: r.varMesAntQq !== null ? Number(r.varMesAntQq.toFixed(4)) : '',
-    Var_Mes_Ant_Pct: r.varMesAntPct !== null ? `${r.varMesAntPct.toFixed(2)}%` : '',
+    [`${isWeekly ? 'Sem_Ant' : 'Mes_Ant'}_${prevLabel}_QQ`]:
+      r.mesAnteriorQq !== null ? Number(r.mesAnteriorQq.toFixed(4)) : '',
+    [isWeekly ? 'Var_Sem_Ant_QQ' : 'Var_Mes_Ant_QQ']:
+      r.varMesAntQq !== null ? Number(r.varMesAntQq.toFixed(4)) : '',
+    [isWeekly ? 'Var_Sem_Ant_Pct' : 'Var_Mes_Ant_Pct']:
+      r.varMesAntPct !== null ? `${r.varMesAntPct.toFixed(2)}%` : '',
     Movimientos: r.entryCount,
   }));
 
@@ -210,7 +215,8 @@ export function exportInventoryExcelWorkbook(
   XLSX.utils.book_append_sheet(wb, wsDetail, 'Detalle_Ingresos');
 
   const suffix = scope === 'ALL' ? '' : `_${scope}`;
-  XLSX.writeFile(wb, `cierre_inventario_${period.month}${suffix}.xlsx`);
+  const prefix = isWeekly ? 'inventario_semanal' : 'cierre_inventario';
+  XLSX.writeFile(wb, `${prefix}_${period.month}${suffix}.xlsx`);
 }
 
 function normalizeOptions(
@@ -267,8 +273,9 @@ export function buildInventoryPdfDoc(
   const pageHeight = doc.internal.pageSize.getHeight();
   const margin = 36;
   const contentWidth = pageWidth - margin * 2;
-  const monthLabel = formatMonthLabel(period.month);
-  const prevLabel = formatMonthLabel(getPreviousMonthKey(period.month));
+  const isWeekly = isWeekKey(period.month);
+  const periodLabel = formatPeriodLabel(period.month);
+  const prevLabel = formatPeriodLabel(getPreviousPeriodKey(period.month));
   const scopeText =
     opts.scope === 'ALL'
       ? 'Todos (IDC + KIKIRIKI + Fábrica)'
@@ -289,7 +296,13 @@ export function buildInventoryPdfDoc(
     titleY = 40;
   }
 
-  const titleText = opts.reportTitle.trim() || 'Cierre Mensual de Materias Primas';
+  const defaultTitle = isWeekly
+    ? 'Cierre Semanal de Materias Primas'
+    : 'Cierre Mensual de Materias Primas';
+  const titleText =
+    opts.reportTitle.trim() && !(isWeekly && opts.reportTitle === 'Cierre Mensual de Materias Primas')
+      ? opts.reportTitle.trim()
+      : defaultTitle;
   doc.setTextColor(248, 250, 252);
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(15);
@@ -298,7 +311,7 @@ export function buildInventoryPdfDoc(
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(9);
   doc.setTextColor(148, 163, 184);
-  const metaLine = `Periodo: ${monthLabel}  |  Cliente: ${scopeText}  |  Estado: ${period.status === 'closed' ? 'Cerrado' : 'Abierto'}  |  Factor kg -> lb: 2.2046`;
+  const metaLine = `Periodo: ${periodLabel}  |  Cliente: ${scopeText}  |  Estado: ${period.status === 'closed' ? 'Cerrado' : 'Abierto'}  |  Factor kg -> lb: 2.2046`;
   doc.text(metaLine, margin, titleY + 19, { maxWidth: contentWidth - 190 });
 
   // Right-aligned issue date / author
@@ -407,9 +420,9 @@ export function buildInventoryPdfDoc(
       colAlign[idx++] = { halign: 'right' };
     }
     if (opts.includePrevMonthColumns) {
-      headCols.push(`Mes Ant. (${prevLabel})`);
+      headCols.push(`${isWeekly ? 'Sem. Ant.' : 'Mes Ant.'} (${prevLabel})`);
       colAlign[idx++] = { halign: 'right' };
-      headCols.push('Var. Mes Ant.');
+      headCols.push(isWeekly ? 'Var. Sem. Ant.' : 'Var. Mes Ant.');
       colAlign[idx++] = { halign: 'right' };
     }
 
@@ -572,5 +585,6 @@ export function exportInventoryPdfReport(
   const opts = normalizeOptions(optionsOrScope);
   const doc = buildInventoryPdfDoc(period, rows, opts);
   const suffix = opts.scope === 'ALL' ? '' : `_${opts.scope}`;
-  doc.save(`cierre_inventario_${period.month}${suffix}.pdf`);
+  const prefix = isWeekKey(period.month) ? 'inventario_semanal' : 'cierre_inventario';
+  doc.save(`${prefix}_${period.month}${suffix}.pdf`);
 }

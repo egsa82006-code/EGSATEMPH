@@ -532,6 +532,55 @@ export function getWeekDateOptions(count = 12): Array<{ key: string; label: stri
   return out;
 }
 
+export interface WeeklyPeriod {
+  weekKey: string; // YYYY-W##
+  status: InventoryPeriodStatus;
+  entries: InventoryEntry[]; // Admin Excel imports & adjustments
+  theoreticals: Record<string, number>; // key -> quintales teóricos
+  closedAt?: string;
+  reopenedAt?: string;
+  updatedAt: string;
+}
+
+export function createEmptyWeeklyPeriod(weekKey: string): WeeklyPeriod {
+  return {
+    weekKey,
+    status: 'open',
+    entries: [],
+    theoreticals: {},
+    updatedAt: new Date().toISOString(),
+  };
+}
+
+export function isWeekKey(key: string): boolean {
+  return /^\d{4}-W\d{2}$/.test(key);
+}
+
+export function getPreviousWeekKey(weekKey: string): string {
+  const m = /^(\d{4})-W(\d{2})$/.exec(weekKey);
+  if (!m) return getIsoWeekKey();
+  const year = Number(m[1]);
+  const week = Number(m[2]);
+  const jan4 = new Date(Date.UTC(year, 0, 4));
+  const dayOfWeek = jan4.getUTCDay() || 7;
+  const monday = new Date(jan4);
+  monday.setUTCDate(jan4.getUTCDate() - dayOfWeek + 1 + (week - 1) * 7);
+  // Step back 7 days to previous week's Monday (use local getters via UTC fields)
+  const prevThursday = new Date(monday);
+  prevThursday.setUTCDate(monday.getUTCDate() - 4);
+  const yearStart = new Date(Date.UTC(prevThursday.getUTCFullYear(), 0, 1));
+  const prevWeekNo = Math.ceil(((prevThursday.getTime() - yearStart.getTime()) / 86400000 + 1) / 7);
+  return `${prevThursday.getUTCFullYear()}-W${String(prevWeekNo).padStart(2, '0')}`;
+}
+
+export function getPreviousPeriodKey(key: string): string {
+  return isWeekKey(key) ? getPreviousWeekKey(key) : getPreviousMonthKey(key);
+}
+
+export function formatPeriodLabel(key: string): string {
+  return isWeekKey(key) ? formatWeekLabel(key) : formatMonthLabel(key);
+}
+
 // ---- Cortes (Físico vs Teórico) ----
 export type CutDifferenceLocation = 'fisico' | 'teorico' | 'cuadrado';
 

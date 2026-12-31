@@ -142,6 +142,16 @@ interface InventoryPeriodItem {
   updatedAt: string;
 }
 
+interface WeeklyPeriodItem {
+  weekKey: string;
+  status: 'open' | 'closed';
+  entries: InventoryEntryItem[];
+  theoreticals: Record<string, number>;
+  closedAt?: string;
+  reopenedAt?: string;
+  updatedAt: string;
+}
+
 interface WeeklyInventoryItem {
   id: string;
   weekKey: string;
@@ -222,6 +232,22 @@ function getPrevMonth(monthKey: string): string {
     year -= 1;
   }
   return `${year}-${String(month).padStart(2, '0')}`;
+}
+
+function getPrevWeek(weekKey: string): string {
+  const m = /^(\d{4})-W(\d{2})$/.exec(weekKey);
+  if (!m) return weekKey;
+  const year = Number(m[1]);
+  const week = Number(m[2]);
+  const jan4 = new Date(Date.UTC(year, 0, 4));
+  const dayOfWeek = jan4.getUTCDay() || 7;
+  const monday = new Date(jan4);
+  monday.setUTCDate(jan4.getUTCDate() - dayOfWeek + 1 + (week - 1) * 7);
+  const prevThursday = new Date(monday);
+  prevThursday.setUTCDate(monday.getUTCDate() - 4);
+  const yearStart = new Date(Date.UTC(prevThursday.getUTCFullYear(), 0, 1));
+  const prevWeekNo = Math.ceil(((prevThursday.getTime() - yearStart.getTime()) / 86400000 + 1) / 7);
+  return `${prevThursday.getUTCFullYear()}-W${String(prevWeekNo).padStart(2, '0')}`;
 }
 
 interface StoredCredential {
@@ -428,6 +454,7 @@ function createStorageHelpers(dataDir: string) {
   const settingsFile = path.join(resolvedDataDir, 'settings.json');
   const materialsFile = path.join(resolvedDataDir, 'raw-materials.json');
   const periodsFile = path.join(resolvedDataDir, 'inventory-periods.json');
+  const weeklyPeriodsFile = path.join(resolvedDataDir, 'weekly-periods.json');
   const weeklyFile = path.join(resolvedDataDir, 'weekly-inventory.json');
   const cutsFile = path.join(resolvedDataDir, 'inventory-cuts.json');
   let cachedRecords: InspectionRecord[] | null = null;
@@ -435,6 +462,7 @@ function createStorageHelpers(dataDir: string) {
   let cachedThresholds: AlertThresholds | null = null;
   let cachedMaterials: RawMaterialItem[] | null = null;
   let cachedPeriods: Record<string, InventoryPeriodItem> | null = null;
+  let cachedWeeklyPeriods: Record<string, WeeklyPeriodItem> | null = null;
   let cachedWeekly: WeeklyInventoryItem[] | null = null;
   let cachedCuts: InventoryCutItem[] | null = null;
 
@@ -560,6 +588,29 @@ function createStorageHelpers(dataDir: string) {
     fs.writeFileSync(periodsFile, JSON.stringify(map, null, 2), 'utf-8');
   }
 
+  function readWeeklyPeriodsMap(): Record<string, WeeklyPeriodItem> {
+    if (cachedWeeklyPeriods) return { ...cachedWeeklyPeriods };
+    ensureStorage();
+    if (!fs.existsSync(weeklyPeriodsFile)) {
+      cachedWeeklyPeriods = {};
+      return {};
+    }
+    try {
+      const parsed = JSON.parse(fs.readFileSync(weeklyPeriodsFile, 'utf-8'));
+      cachedWeeklyPeriods = parsed && typeof parsed === 'object' ? parsed : {};
+      return { ...cachedWeeklyPeriods };
+    } catch {
+      cachedWeeklyPeriods = {};
+      return {};
+    }
+  }
+
+  function writeWeeklyPeriodsMap(map: Record<string, WeeklyPeriodItem>): void {
+    ensureStorage();
+    cachedWeeklyPeriods = { ...map };
+    fs.writeFileSync(weeklyPeriodsFile, JSON.stringify(map, null, 2), 'utf-8');
+  }
+
   function readWeeklyEntries(): WeeklyInventoryItem[] {
     if (cachedWeekly) return cachedWeekly.slice();
     ensureStorage();
@@ -617,6 +668,8 @@ function createStorageHelpers(dataDir: string) {
     writeMaterials,
     readPeriodsMap,
     writePeriodsMap,
+    readWeeklyPeriodsMap,
+    writeWeeklyPeriodsMap,
     readWeeklyEntries,
     writeWeeklyEntries,
     readCuts,
@@ -733,6 +786,8 @@ export async function createApp(options?: { dataDir?: string; attachFrontend?: b
     writeMaterials,
     readPeriodsMap,
     writePeriodsMap,
+    readWeeklyPeriodsMap,
+    writeWeeklyPeriodsMap,
     readWeeklyEntries,
     writeWeeklyEntries,
     readCuts,
@@ -1456,6 +1511,128 @@ export async function createApp(options?: { dataDir?: string; attachFrontend?: b
 
     map[month] = nextPeriod;
     writePeriodsMap(map);
+    res.json({ period: nextPeriod });
+  });
+
+  // ---- Weekly Inventory Periods (Admin Only) ----
+  app.get('/api/inventory/weekly-periods/:week', requireAdmin, (req: Request, res: Response) => {
+    const { week } = req.params;
+    if (!/^\d{4}-W\d{2}$/.test(week)) {
+      res.status(400).json({ error: 'Formato de semana inválido. Use YYYY-W##.' });
+      return;
+    }
+    const map = readWeeklyPeriodsMap();
+    const period: WeeklyPeriodItem = map[week] ?? {
+      weekKey: week,
+      status: 'open',
+      entries: [],
+      theoreticals: {},
+      updatedAt: new Date().toISOString(),
+    };
+    const prevKey = getPrevWeek(week);
+    const previousPeriod = map[prevKey] ?? null;
+    res.json({ period, previousPeriod });
+  });
+
+  app.put('/api/inventory/weekly-periods/:week', requireAdmin, (req: Request, res: Response) => {
+    const { week } = req.params;
+    if (!/^\d{4}-W\d{2}$/.test(week)) {
+      res.status(400).json({ error: 'Formato de semana inválido. Use YYYY-W##.' });
+      return;
+    }
+    const body = req.body ?? {};
+    const status = body.status === 'closed' ? 'closed' : 'open';
+    const rawEntries = Array.isArray(body.entries) ? body.entries : [];
+    if (rawEntries.length > 1000) {
+      res.status(400).json({ error: 'La semana excede el máximo de 1000 movimientos.' });
+      return;
+    }
+
+    const map = readWeeklyPeriodsMap();
+    const existing = map[week];
+    if (existing?.status === 'closed' && status === 'closed') {
+      res.status(409).json({
+        error: 'Esta semana está cerrada. Reabra el periodo antes de modificar conteos o ajustes.',
+      });
+      return;
+    }
+
+    const cleanEntries: InventoryEntryItem[] = [];
+    for (const raw of rawEntries) {
+      if (!raw || typeof raw !== 'object') continue;
+      const e = raw as Record<string, unknown>;
+      const codigo = typeof e.codigo === 'string' ? e.codigo.trim().slice(0, 40) : '';
+      const nombre = typeof e.nombre === 'string' ? e.nombre.trim().slice(0, 120) : '';
+      const totalQq = Number(e.totalQq);
+      const totalLb = Number(e.totalLb);
+      const totalKg = Number(e.totalKg);
+      if (
+        !codigo ||
+        !nombre ||
+        !Number.isFinite(totalQq) ||
+        !Number.isFinite(totalLb) ||
+        !Number.isFinite(totalKg)
+      ) {
+        continue;
+      }
+      const clean: InventoryEntryItem = {
+        id:
+          typeof e.id === 'string' && e.id.trim()
+            ? e.id.trim().slice(0, 64)
+            : `WENT-${Date.now()}`,
+        codigo,
+        nombre,
+        tipo: e.tipo === 'adjustment' || e.tipo === 'excel' ? e.tipo : 'count',
+        modo: e.modo === 'bags' || e.modo === 'pallets' ? e.modo : 'direct',
+        signo: e.signo === -1 ? -1 : 1,
+        cantidad: Number.isFinite(Number(e.cantidad)) ? Number(e.cantidad) : 0,
+        unidad: e.unidad === 'lb' || e.unidad === 'qq' ? e.unidad : 'kg',
+        totalKg,
+        totalLb,
+        totalQq,
+        resumenOriginal:
+          typeof e.resumenOriginal === 'string' ? e.resumenOriginal.slice(0, 120) : '',
+        createdAt:
+          typeof e.createdAt === 'string' && e.createdAt.trim()
+            ? e.createdAt
+            : new Date().toISOString(),
+      };
+      if (Number.isFinite(Number(e.tarimas))) clean.tarimas = Number(e.tarimas);
+      if (Number.isFinite(Number(e.bolsas))) clean.bolsas = Number(e.bolsas);
+      const entryClient = normalizeClient(e.cliente);
+      if (entryClient) clean.cliente = entryClient;
+      if (typeof e.motivo === 'string' && e.motivo.trim()) {
+        clean.motivo = e.motivo.trim().slice(0, 240);
+      }
+      cleanEntries.push(clean);
+    }
+
+    const cleanTheoreticals: Record<string, number> = {};
+    if (body.theoreticals && typeof body.theoreticals === 'object') {
+      for (const [k, v] of Object.entries(body.theoreticals as Record<string, unknown>)) {
+        const num = Number(v);
+        if (k.trim() && Number.isFinite(num) && num >= 0) {
+          cleanTheoreticals[k.trim().toUpperCase().slice(0, 60)] = num;
+        }
+      }
+    }
+
+    const nextPeriod: WeeklyPeriodItem = {
+      weekKey: week,
+      status,
+      entries: cleanEntries,
+      theoreticals: cleanTheoreticals,
+      updatedAt: new Date().toISOString(),
+    };
+    if (typeof body.closedAt === 'string' && body.closedAt.trim()) {
+      nextPeriod.closedAt = body.closedAt.slice(0, 40);
+    }
+    if (typeof body.reopenedAt === 'string' && body.reopenedAt.trim()) {
+      nextPeriod.reopenedAt = body.reopenedAt.slice(0, 40);
+    }
+
+    map[week] = nextPeriod;
+    writeWeeklyPeriodsMap(map);
     res.json({ period: nextPeriod });
   });
 
